@@ -3650,6 +3650,7 @@ func probeRuntimeBaseline(ctx context.Context, job *models.Job, rs models.ReconS
 	if err != nil || resp == nil {
 		return
 	}
+	defer resp.Body.Close()
 	rt.TechObserved = rt.ExtractTechFromResponse(resp)
 }
 

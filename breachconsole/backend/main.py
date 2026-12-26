@@ -26,9 +26,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-import os
-import glob
-
 # Store connected clients
 clients: List[WebSocket] = []
 # Persistent history file (absolute path)
@@ -94,7 +91,14 @@ def save_event_to_db(event):
 def get_recent_events(limit=10000):
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    c.execute("SELECT event_type, payload, timestamp FROM events ORDER BY timestamp ASC LIMIT ?", (limit,))
+    # Select the most recent `limit` events by insertion order, then return them
+    # oldest-first so the UI replays history in chronological order. Ordering by
+    # the autoincrement id avoids relying on string timestamp comparisons and
+    # ensures we keep the newest events (not the oldest) when the table is large.
+    c.execute("""SELECT event_type, payload, timestamp FROM (
+                     SELECT id, event_type, payload, timestamp
+                     FROM events ORDER BY id DESC LIMIT ?
+                 ) ORDER BY id ASC""", (limit,))
     rows = c.fetchall()
     conn.close()
     

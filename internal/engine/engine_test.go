@@ -218,6 +218,9 @@ with open(os.path.join(out, "live_hosts.txt"), "w", encoding="utf-8") as f:
 }
 
 func TestProcessFailsWhenExploitFindingsWriteFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("test relies on filesystem permissions to force a write failure; root bypasses them")
+	}
 	dir := t.TempDir()
 	reconDir := filepath.Join(dir, "recon")
 	_ = os.MkdirAll(reconDir, 0o755)
