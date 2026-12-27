@@ -578,6 +578,31 @@ def _download_js(url: str, output_path: Path, timeout: int = 12) -> bool:
     return False
 
 
+CORS_PROBE_ORIGIN = "https://breachpilot-cors-probe.example"
+
+
+def classify_cors(sent_origin: str, acao: str, acac: str) -> str | None:
+    """Classify a CORS response as a candidate misconfiguration.
+
+    Returns "HIGH"/"MEDIUM" for candidates worth active verification by the
+    Go cors-poc module, or None to skip. Only reflections an attacker can
+    actually drive (arbitrary-origin reflection, "null", wildcard+credentials)
+    are flagged; a plain wildcard without credentials is not cross-origin
+    credential-readable and is ignored.
+    """
+    acao_n = (acao or "").strip()
+    if not acao_n:
+        return None
+    creds = (acac or "").strip().lower() == "true"
+    if acao_n == sent_origin:
+        return "HIGH" if creds else "MEDIUM"
+    if acao_n.lower() == "null":
+        return "HIGH" if creds else "MEDIUM"
+    if acao_n == "*":
+        return "MEDIUM" if creds else None
+    return None
+
+
 _JS_USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0",
@@ -1144,7 +1169,7 @@ STAGE_ORDER = [
     "osint", "nuclei_templates", "subdomains", "dns_bruteforce",
     "dnsx", "takeover", "httpx", "vhost_fuzz", "portscan", "screenshots",
     "discovery_dirsearch", "discovery_ffuf_dirs", "discovery_ffuf_files", "discovery",
-    "bypass_403", "graphql", "urls", "param_discovery",
+    "bypass_403", "cors", "graphql", "urls", "param_discovery",
     "tech", "tech_host_mapping", "nuclei_phase1", "xss_scan", "secrets", "github_dork",
     "nuclei_phase2", "endpoint_ranking",
 ]
@@ -1152,7 +1177,7 @@ STAGE_ORDER = [
 # PIPELINE_STAGES is the user-facing dashboard pipeline order (top-level stages only).
 PIPELINE_STAGES = [
     "osint", "nuclei_templates", "subdomains", "dns_bruteforce", "dnsx", "takeover",
-    "httpx", "vhost_fuzz", "portscan", "screenshots", "discovery", "bypass_403", "graphql",
+    "httpx", "vhost_fuzz", "portscan", "screenshots", "discovery", "bypass_403", "cors", "graphql",
     "urls", "param_discovery", "tech", "tech_host_mapping", "nuclei_phase1", "xss_scan",
     "secrets", "github_dork", "nuclei_phase2", "endpoint_ranking",
 ]
@@ -4416,6 +4441,7 @@ class Runner:
                 "nuclei_phase1_jsonl": str(self.workdir / "nuclei_phase1.jsonl"),
                 "subdomain_takeover_json": str(self.workdir / "takeover_summary.json"),
                 "bypass_403_findings_json": str(self.intel / "bypass_403_findings.json"),
+                "cors_findings_json": str(self.intel / "cors_findings.json"),
             },
             "status": {
                 "stage_status_jsonl": str(self.workdir / "stage_status.jsonl"),
@@ -5077,6 +5103,107 @@ class Runner:
         self.write_live_findings()
         self.mark_done("bypass_403")
 
+    def stage_cors(self) -> None:
+        """Probe live origins for CORS misconfigurations and emit candidates.
+
+        Sends an arbitrary Origin header to each live origin and records those
+        whose Access-Control-Allow-Origin reflects it (or is "null"/wildcard
+        with credentials). The Go cors-poc exploit module reads
+        intel/cors_findings.json and actively re-verifies each candidate, so
+        this stage only needs to surface the passive signal. The output file is
+        always written (possibly empty) so downstream ingestion is stable.
+        """
+        if self.is_done("cors"):
+            return
+        out_json = self.intel / "cors_findings.json"
+        # Build one probe URL per live origin (scheme://netloc), capped.
+        origins: dict[str, str] = {}
+        for key in self._httpx_cache.keys():
+            try:
+                parts = urllib.parse.urlsplit(key)
+                if not parts.scheme or not parts.netloc:
+                    continue
+                base = f"{parts.scheme}://{parts.netloc}"
+                origins.setdefault(base, base)
+            except Exception:
+                continue
+        probe_urls = list(origins.values())[:60]
+        if not probe_urls:
+            self.write_json(out_json, [])
+            self.record_stage_status("cors", "skipped", "no live origins available")
+            self.mark_done("cors")
+            return
+
+        findings: list[dict] = []
+        attempts = 0
+        transport_errors = 0
+        lock = threading.Lock()
+
+        def _probe(url: str) -> None:
+            nonlocal attempts, transport_errors
+            with lock:
+                attempts += 1
+            try:
+                req = urllib.request.Request(url, headers={
+                    "User-Agent": _JS_USER_AGENTS[0],
+                    "Origin": CORS_PROBE_ORIGIN,
+                })
+                with ghost_request(req, timeout=8) as resp:
+                    hdrs = resp.headers
+                    acao = (hdrs.get("Access-Control-Allow-Origin") or "").strip()
+                    acac = (hdrs.get("Access-Control-Allow-Credentials") or "").strip()
+            except urllib.error.HTTPError as e:
+                # Even an error response can carry CORS headers.
+                try:
+                    acao = (e.headers.get("Access-Control-Allow-Origin") or "").strip()
+                    acac = (e.headers.get("Access-Control-Allow-Credentials") or "").strip()
+                except Exception:
+                    return
+            except Exception:
+                with lock:
+                    transport_errors += 1
+                return
+            sev = classify_cors(CORS_PROBE_ORIGIN, acao, acac)
+            if sev:
+                with lock:
+                    findings.append({"host": url, "acao": acao, "acac": acac, "severity": sev})
+
+        try:
+            with ThreadPoolExecutor(max_workers=min(10, len(probe_urls))) as ex:
+                futs = [ex.submit(_probe, u) for u in probe_urls]
+                try:
+                    for fut in as_completed(futs, timeout=90):
+                        if SHUTTING_DOWN:
+                            break
+                        try:
+                            fut.result()
+                        except Exception:
+                            pass
+                except TimeoutError:
+                    for f in futs:
+                        f.cancel()
+        except Exception as e:
+            self.record_failure("cors", "probe", e)
+
+        self.write_json(out_json, findings)
+        self.record_stage_status(
+            "cors",
+            "completed",
+            f"probed={len(probe_urls)} candidates={len(findings)} attempts={attempts} transport_errors={transport_errors}",
+            metrics={"probed": len(probe_urls), "candidates": len(findings), "errors": transport_errors},
+        )
+        for f in findings:
+            self.add_finding(
+                "cors", f.get("severity", "MEDIUM"), f.get("host", ""),
+                "CORS misconfiguration candidate",
+                evidence=f"ACAO={f.get('acao','')} ACAC={f.get('acac','')}",
+                confidence=70, tags=["cors", "owasp-a05"],
+            )
+        if findings:
+            self._notify(f"CORS candidates={len(findings)}", status="warning", stage="cors", severity="MEDIUM")
+        self.write_live_findings()
+        self.mark_done("cors")
+
     def stage_graphql(self) -> None:
         if self.is_done("graphql"):
             return
@@ -5601,6 +5728,11 @@ class Runner:
             return
 
         urls = event.get("urls") or []
+        if not urls:
+            # No destinations configured for this event: nothing to deliver.
+            # This is not a delivery failure, so it must not inflate the failure
+            # counters or trip the webhook circuit breaker.
+            return
         body = self._sanitize_embed(dict(event.get("body") or {}))
         payload = json.dumps(body).encode("utf-8")
         delivered = False
@@ -5649,16 +5781,26 @@ class Runner:
             self._webhook_circuit_open_until = time.monotonic() + 120.0
 
     def send_log(self, msg: str, status: str = "info") -> None:
-        event = {
+        # Per-command log lines are for the live dashboard stream only (the
+        # universal BREACHPILOT_WEBHOOK), never the Discord recon/exploit
+        # channels, to avoid flooding them with one message per tool run.
+        dash = os.environ.get("BREACHPILOT_WEBHOOK", "").strip()
+        if not dash:
+            return
+        urls = [u.strip() for u in dash.split(",") if u.strip()]
+        if not urls:
+            return
+        body = {
             "event": "log_update",
             "payload": {
                 "msg": msg,
                 "status": status,
-                "target": getattr(self, 'target', 'unknown')
+                "target": getattr(self, 'target', 'unknown'),
+                "timestamp": now_utc_iso(),
             },
-            "ts": now_utc_iso()
+            "ts": now_utc_iso(),
         }
-        self._queue_webhook_event(event)
+        self._queue_webhook_event({"urls": urls, "body": body, "fingerprint": f"log|{status}|{msg}"})
 
     def _queue_webhook_event(self, event: dict) -> None:
         self._ensure_webhook_worker()
@@ -5807,7 +5949,29 @@ class Runner:
 
         fields.append({"name": "Workspace", "value": str(self.workdir), "inline": False})
 
+        # The BreachConsole dashboard and the Go notifier share one contract:
+        # a string "event" name plus a "payload" object. Emit that shape so recon
+        # telemetry is parsed correctly (previously "event" was an object and the
+        # data sat at the top level, so the backend stored empty payloads and the
+        # UI rendered "[object Object]"). Discord only reads "content"/"embeds",
+        # which are left untouched, so both consumers work from one body.
+        payload = {
+            "type": event_type,
+            "target": self.target,
+            "stage": stage,
+            "status": st,
+            "severity": sev,
+            "stats": self.collect_stats(),
+            "subdomains_path": str((self.workdir / "all_subdomains.txt").resolve()),
+            "subdomains_preview": subdomain_preview,
+            "httpx_preview": httpx_preview,
+            "port_preview": port_preview,
+            "stage_status": self._latest_stage_status.get(stage) if stage else None,
+            "workdir": str(self.workdir.resolve()),
+            "timestamp": now_utc_iso(),
+        }
         body = {
+            # Discord fields (ignored by BreachConsole):
             "text": text,
             "content": text,
             "embeds": [{
@@ -5817,23 +5981,13 @@ class Runner:
                 "fields": fields,
                 "footer": {"text": now_utc_iso()},
             }],
-            "event": {
-                "type": event_type,
-                "target": self.target,
-                "stage": stage,
-                "status": st,
-                "severity": sev,
-                "timestamp": now_utc_iso(),
-            },
+            # BreachConsole / Go-notifier contract:
+            "event": event_type,
+            "payload": payload,
+            "ts": now_utc_iso(),
+            # Back-compat top-level mirrors for any older consumer:
             "target": self.target,
-            "stats": self.collect_stats(),
-            "subdomains_path": str((self.workdir / "all_subdomains.txt").resolve()),
-            "subdomains_preview": subdomain_preview,
-            "httpx_preview": httpx_preview,
-            "port_preview": port_preview,
-            "stage_status": self._latest_stage_status.get(stage) if stage else None,
-            "workdir": str(self.workdir.resolve()),
-            "timestamp": now_utc_iso(),
+            "stats": payload["stats"],
         }
         self._queue_webhook_event({"urls": urls, "body": body, "fingerprint": fingerprint})
 
@@ -5858,6 +6012,7 @@ class Runner:
 
             ("discovery", self.stage_discovery),
             ("bypass_403", self.stage_bypass_403),
+            ("cors", self.stage_cors),
             ("graphql", self.stage_graphql),
             ("urls", self.stage_urls),
             ("param_discovery", self.stage_param_discovery),

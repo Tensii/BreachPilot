@@ -47,10 +47,50 @@ def init_db():
     conn.commit()
     conn.close()
 
+def normalize_event(event):
+    """Return (event_type:str, payload:dict, target:str) for either event shape.
+
+    The canonical contract is {"event": "<name>", "payload": {...}}. Older
+    ReconHarvest builds emitted {"event": {...}, <recon fields at top level>},
+    which would otherwise store an empty payload and an "[object Object]"-style
+    type. Coerce both into the canonical shape here.
+    """
+    if not isinstance(event, dict):
+        return 'unknown', {}, 'unknown'
+
+    raw_event = event.get('event')
+    payload = event.get('payload')
+
+    # Event name: accept a string, or derive one from a legacy event object.
+    if isinstance(raw_event, dict):
+        event_type = raw_event.get('type') or raw_event.get('stage') or raw_event.get('event') or 'event'
+    else:
+        event_type = raw_event or 'unknown'
+
+    # Payload: use the explicit payload, else reconstruct from top-level fields
+    # (dropping transport/Discord-only keys) so recon data is not lost.
+    if not isinstance(payload, dict) or not payload:
+        skip = {'event', 'payload', 'ts', 'text', 'content', 'embeds'}
+        payload = {k: v for k, v in event.items() if k not in skip}
+        if isinstance(raw_event, dict):
+            for k, v in raw_event.items():
+                payload.setdefault(k, v)
+
+    nested_event = payload.get('event') if isinstance(payload.get('event'), dict) else {}
+    target = (
+        payload.get('target')
+        or payload.get('job_target')
+        or nested_event.get('target')
+        or (event.get('job') or {}).get('target')
+        or event.get('target')
+        or 'unknown'
+    )
+
+    return str(event_type), payload, target
+
+
 def save_event_to_db(event):
-    payload = event.get('payload', {})
-    event_type = event.get('event', 'unknown')
-    target = payload.get('target', payload.get('job_target', event.get('job', {}).get('target', 'unknown')))
+    event_type, payload, target = normalize_event(event)
     ts = event.get('ts', datetime.datetime.now(datetime.UTC).isoformat())
     
     # Create a unique fingerprint to avoid duplicates
@@ -289,22 +329,33 @@ async def root():
 async def handle_webhook(request: Request):
     try:
         payload = await request.json()
-        logger.info(f"Received event: {payload.get('event')}")
-        
-        # Persist to database
+
+        # Persist to database (also performs duplicate suppression)
         if not save_event_to_db(payload):
             return {"status": "ignored", "message": "duplicate event"}
-        
+
+        # Normalize to the canonical {event, payload, ts} contract so every
+        # client (live and history) sees one shape regardless of producer.
+        event_type, norm_payload, target = normalize_event(payload)
+        if 'target' not in norm_payload and target != 'unknown':
+            norm_payload['target'] = target
+        normalized = {
+            "event": event_type,
+            "payload": norm_payload,
+            "ts": payload.get('ts', datetime.datetime.now(datetime.UTC).isoformat()),
+        }
+        logger.info(f"Received event: {event_type} (target={target})")
+
         # Add to in-memory history for quick access
-        event_history.append(payload)
+        event_history.append(normalized)
         if len(event_history) > 10000:
             event_history.pop(0)
-        
+
         # Broadcast to all connected clients
         disconnected = []
         for client in clients:
             try:
-                await client.send_json(payload)
+                await client.send_json(normalized)
             except Exception as e:
                 logger.error(f"Error broadcasting to client: {e}")
                 disconnected.append(client)

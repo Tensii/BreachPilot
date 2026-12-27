@@ -3474,7 +3474,7 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 	hasCORS := strings.TrimSpace(rs.Intel.CORSJSON) != ""
 	hasSecrets := strings.TrimSpace(rs.Intel.SecretsJSON) != ""
 	hasBypass := strings.TrimSpace(rs.Intel.BypassJSON) != ""
-	hasNuclei := strings.TrimSpace(rs.Intel.NucleiPhase1JSONL) != ""
+	hasNuclei := strings.TrimSpace(rs.Intel.NucleiPhase1JSONL) != "" || strings.TrimSpace(rs.Nuclei.Phase1JSONL) != "" || strings.TrimSpace(rs.Nuclei.Phase2JSONL) != ""
 	hasSubT := strings.TrimSpace(rs.Intel.SubdomainTakeoverJSON) != ""
 	hasJS := strings.TrimSpace(rs.Intel.JSEndpointsJSON) != ""
 	wf := loadBrowserWorkflowSignals(rs)

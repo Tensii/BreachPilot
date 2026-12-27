@@ -117,6 +117,7 @@ type ReconSummary struct {
 	} `json:"urls"`
 	Nuclei struct {
 		Phase1JSONL string `json:"phase1_jsonl"`
+		Phase2JSONL string `json:"phase2_jsonl"`
 	} `json:"nuclei"`
 	Intel struct {
 		EndpointsRankedJSON   string `json:"endpoints_ranked_json"`

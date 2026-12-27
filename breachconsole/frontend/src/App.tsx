@@ -80,9 +80,19 @@ const App: React.FC = () => {
         try {
           const data = JSON.parse(event.data);
           
+          // Defensive: some producers historically sent `event` as an object
+          // ({type, stage, ...}) instead of a string. Coerce to a stable name
+          // so filtering/labelling never shows "[object Object]".
+          const coerceEventName = (ev: any): string => {
+            if (ev && typeof ev === 'object') {
+              return String(ev.type || ev.stage || ev.event || 'event');
+            }
+            return String(ev || 'unknown');
+          };
+
           if (data.event === 'history' && data.payload?.events) {
             const historyEvents = data.payload.events.map((e: any) => ({
-              event: String(e.event || e.type || 'unknown'),
+              event: coerceEventName(e.event ?? e.type),
               payload: e.payload || e,
               job: e.job || {},
               ts: e.ts || e.timestamp || new Date().toISOString()
@@ -91,9 +101,9 @@ const App: React.FC = () => {
             return;
           }
 
-          const eventName = data.event || data.type || 'unknown';
+          const eventName = coerceEventName(data.event ?? data.type);
           const safeData: Event = {
-            event: String(eventName),
+            event: eventName,
             payload: data.payload || data,
             job: data.job || {},
             ts: data.ts || data.timestamp || new Date().toISOString()

@@ -35,6 +35,7 @@ func NormalizeReconSummaryPaths(summaryPath string, rs *models.ReconSummary) {
 	rs.Live = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.Live, true)
 	rs.URLs.All = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.URLs.All, true)
 	rs.Nuclei.Phase1JSONL = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.Nuclei.Phase1JSONL, true)
+	rs.Nuclei.Phase2JSONL = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.Nuclei.Phase2JSONL, true)
 	rs.Intel.EndpointsRankedJSON = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.Intel.EndpointsRankedJSON, true)
 	rs.Intel.ParamsRankedJSON = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.Intel.ParamsRankedJSON, true)
 	rs.Intel.URLsDiscoveredJSON = resolveReconSummaryPath(summaryDir, rs.Workdir, rs.Intel.URLsDiscoveredJSON, true)

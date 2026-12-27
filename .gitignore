@@ -37,3 +37,7 @@ breachpilot.env
 # OS specific
 .DS_Store
 Thumbs.db
+
+# BreachConsole runtime database
+breachconsole/backend/events.db
+breachconsole/backend/*.db
