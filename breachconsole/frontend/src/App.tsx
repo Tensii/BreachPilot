@@ -255,7 +255,7 @@ const App: React.FC = () => {
       else if (stage.includes('screenshot')) idx = 6;
       else if (['discovery', 'scan'].includes(stage)) idx = 7;
       else if (['nuclei', 'exploit'].includes(stage)) idx = 8;
-      else if (stage.includes('done')) idx = 9;
+      else if (stage.includes('done') || stage.includes('completed')) idx = 9;
       
       if (idx > maxIdx) maxIdx = idx;
     });
