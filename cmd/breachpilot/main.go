@@ -58,13 +58,8 @@ func main() {
 	// It only runs during: setup (via runSetup), doctor (via runDoctor), update-tools (via runUpdateTools).
 	// This prevents the full --doctor output from printing before every scan.
 
-	if err := cfg.Validate(); err != nil {
-		// Only fatal-fail if it's not a setup command (setup should try to fix things)
-		if firstArg != "setup" && firstArg != "doctor" {
-			log.Fatal(err)
-		}
-	}
-
+	// Help and usage must work even when the environment is not yet set up
+	// (e.g. recon tools not installed), so handle them before config validation.
 	if len(args) == 0 {
 		printUsage()
 		os.Exit(1)
@@ -73,6 +68,13 @@ func main() {
 	if firstArg == "help" || firstArg == "--help" || firstArg == "-h" {
 		printUsage()
 		return
+	}
+
+	if err := cfg.Validate(); err != nil {
+		// Only fatal-fail if it's not a setup command (setup should try to fix things)
+		if firstArg != "setup" && firstArg != "doctor" {
+			log.Fatal(err)
+		}
 	}
 
 	if len(args) == 1 && args[0] == "setup" {
@@ -1111,27 +1113,104 @@ func renderStage(stage string) string {
 	}
 }
 
-func printUsage() {
-	fmt.Println(`Usage:
-	  breachpilot setup
-	  breachpilot update-tools
-		  breachpilot full <target> [json] [aggressive] [boundless]
-		  breachpilot -l <targets.txt> full [json] [aggressive] [boundless]
-		  breachpilot file <summary.json> [json] [aggressive] [boundless]
-		  breachpilot resume <path/to/.breachpilot.state> [json] [aggressive] [boundless]
-	  breachpilot list-modules
-	  breachpilot doctor
-	  breachpilot fireprox-cleanup
+// helpColorsEnabled reports whether the help output should use ANSI color.
+// Color is disabled when NO_COLOR is set (https://no-color.org) or when stdout
+// is not an interactive terminal (e.g. piped to a file or another program).
+func helpColorsEnabled() bool {
+	if strings.TrimSpace(os.Getenv("NO_COLOR")) != "" {
+		return false
+	}
+	fi, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
 
-	Examples:
-		  breachpilot full example.com aggressive
-		  breachpilot -l domains.txt full aggressive
-		  breachpilot full example.com aggressive boundless
-		  breachpilot aggressive full example.com
-		  breachpilot file recon/summary.json aggressive boundless
-		  breachpilot resume artifacts/example.com/1/.breachpilot.state aggressive boundless
-		  (CLI args override breachpilot.env settings)
-		`)
+func printUsage() {
+	// Color palette (empty strings when color is disabled).
+	var magenta, cyan, green, yellow, gray, bold, dim, reset string
+	if helpColorsEnabled() {
+		magenta = "\x1b[35m"
+		cyan = "\x1b[36m"
+		green = "\x1b[32m"
+		yellow = "\x1b[33m"
+		gray = "\x1b[90m"
+		bold = "\x1b[1m"
+		dim = "\x1b[2m"
+		reset = "\x1b[0m"
+	}
+
+	var b strings.Builder
+	header := func(s string) { b.WriteString("\n" + bold + cyan + s + reset + "\n") }
+	// entry renders a left column (colorized, padded to width on its visible
+	// text) followed by a description, so columns line up regardless of color.
+	entry := func(col, color, desc string) {
+		const width = 18
+		pad := width - len(col)
+		if pad < 1 {
+			pad = 1
+		}
+		b.WriteString("  " + color + col + reset + strings.Repeat(" ", pad) + desc + "\n")
+	}
+	line := func(color, s string) { b.WriteString("  " + color + s + reset + "\n") }
+
+	b.WriteString(bold + magenta + "BreachPilot" + reset + " " + dim + "— recon-to-exploit orchestrator" + reset + "\n")
+
+	header("USAGE")
+	line(green, "breachpilot <command> [target] [options]")
+	b.WriteString("  " + gray + "Flags may appear in any order; CLI flags override breachpilot.env." + reset + "\n")
+
+	header("SCAN COMMANDS")
+	entry("full <target>", green, "Full flow: recon ➜ nuclei ➜ exploit modules.")
+	entry("file <summary>", green, "Skip recon; start from an existing recon summary.json.")
+	entry("resume <state>", green, "Continue an interrupted job from its .breachpilot.state.")
+	b.WriteString("  " + gray + "Add " + yellow + "-l <file>" + gray + " to 'full' to scan many targets (one host per line)." + reset + "\n")
+
+	header("UTILITY COMMANDS")
+	entry("setup", green, "Check dependencies and install the core recon tools.")
+	entry("update-tools", green, "Reinstall / update all recon binaries (subfinder, naabu, ...).")
+	entry("doctor", green, "Run environment health checks and report tool status.")
+	entry("list-modules", green, "List every available exploit module.")
+	entry("browser-check", green, "Verify the headless browser (screenshots / DOM capture).")
+	entry("fireprox-cleanup", green, "Tear down any leftover FireProx API-gateway proxies.")
+	entry("help", green, "Show this help (also --help, -h).")
+
+	header("OPTIONS")
+	entry("aggressive", yellow, "Enable intrusive / out-of-band (OOB) checks. Higher signal, louder.")
+	entry("boundless", yellow, "Remove per-module time limits for exhaustive scans (slower).")
+	entry("json", yellow, "Emit machine-readable JSON instead of the live terminal UI.")
+	entry("--skip-nuclei", yellow, "Skip the Nuclei template phase; run custom modules only.")
+	entry("--browser-capture", yellow, "Capture rendered screenshots and the DOM for pages.")
+	entry("--only-modules", yellow, "<a,b,c>  Run only the named modules (comma-separated).")
+	entry("--skip-modules", yellow, "<a,b,c>  Run everything except the named modules.")
+	entry("-l, --list", yellow, "<file>   Read targets from a file; use with 'full'.")
+
+	header("EXAMPLES")
+	for _, ex := range []string{
+		"breachpilot full example.com",
+		"breachpilot full example.com aggressive",
+		"breachpilot full example.com aggressive boundless",
+		"breachpilot -l domains.txt full aggressive",
+		"breachpilot file artifacts/example.com/1/recon/summary.json aggressive",
+		"breachpilot resume artifacts/example.com/1/.breachpilot.state",
+		"breachpilot full example.com --only-modules cors,idor,sqli",
+		"breachpilot full example.com --skip-nuclei --browser-capture",
+	} {
+		line(green, ex)
+	}
+
+	header("CONFIGURATION")
+	b.WriteString("  Settings load from " + cyan + "./breachpilot.env" + reset + " (copy " + cyan + "breachpilot.env.example" + reset + " to start);\n")
+	b.WriteString("  override the path with " + cyan + "BREACHPILOT_CONFIG=/path/to/file" + reset + ". Set a flag's env\n")
+	b.WriteString("  default (e.g. " + cyan + "BREACHPILOT_AGGRESSIVE=true" + reset + ") to always enable it, or pass the\n")
+	b.WriteString("  flag for a single run. Reports land in " + cyan + "artifacts/<target>/<n>/" + reset + " as JSON,\n")
+	b.WriteString("  Markdown, HTML and SARIF.\n")
+
+	header("LEARN MORE")
+	b.WriteString("  " + cyan + "README.md" + reset + "   ·   " + cyan + "breachpilot doctor" + reset + "   ·   " + cyan + "breachpilot list-modules" + reset + "\n")
+
+	fmt.Print(b.String())
 }
 
 func resumeJob(ctx context.Context, args []string, opt engine.Options, nf *notify.Webhook, rf *notify.Webhook, isf *notify.Webhook, jsonOut bool) error {
