@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -1560,7 +1561,7 @@ func Process(ctx context.Context, job *models.Job, opt Options) error {
 		Secrets:            loadSecretsIntel(rs.Intel.SecretsJSON),
 		CORS:               loadCORSIntel(rs.Intel.CORSJSON),
 	}
-	if reportPath, rpErr := exploit.WriteExploitReport(exploitFindings, job, artDir, rptOpts); rpErr != nil {
+	if reportPath, rpErr := safeWriteExploitReport(exploitFindings, job, artDir, rptOpts); rpErr != nil {
 		job.Status = models.JobFailed
 		job.FinishedAt = time.Now().UTC()
 		setJobError(job, ErrExecution, fmt.Sprintf("write exploit report: %v", rpErr))
@@ -1582,6 +1583,35 @@ func Process(ctx context.Context, job *models.Job, opt Options) error {
 	_ = writeArtifactManifest(job, opt.ArtifactsRoot)
 	_ = writePerformanceBaseline(job, opt.ArtifactsRoot)
 	return nil
+}
+
+// safeWriteExploitReport generates the exploit report while converting any
+// panic into an error. Report formatting walks target-derived strings
+// (titles, evidence, response fragments), so a malformed finding must not be
+// able to crash the whole run: the findings JSONL has already been persisted
+// by this point, so a failed report degrades to a recoverable error instead of
+// taking the process down.
+func safeWriteExploitReport(findings []models.ExploitFinding, job *models.Job, artDir string, opts ...exploit.ReportOptions) (reportPath string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			reportPath = ""
+			err = fmt.Errorf("report generation panic: %v (%s)", r, firstStackLine(debug.Stack()))
+		}
+	}()
+	return exploit.WriteExploitReport(findings, job, artDir, opts...)
+}
+
+// firstStackLine extracts the first meaningful frame from a debug.Stack()
+// dump so a panic's origin is captured without embedding the whole trace.
+func firstStackLine(stack []byte) string {
+	lines := strings.Split(string(stack), "\n")
+	for i := 1; i+1 < len(lines); i += 2 {
+		fn := strings.TrimSpace(lines[i])
+		if fn != "" {
+			return fn + " " + strings.TrimSpace(lines[i+1])
+		}
+	}
+	return "stack unavailable"
 }
 
 type reconExecutionPlan struct {
