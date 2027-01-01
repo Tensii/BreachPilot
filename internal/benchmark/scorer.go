@@ -33,6 +33,7 @@ func ClassModules() map[string][]string {
 		"jwt":              {"jwt-access"},
 		"crlf":             {"crlf-injection"},
 		"http-methods":     {"http-method-tampering"},
+		"host-header":      {"hostheader"},
 	}
 }
 

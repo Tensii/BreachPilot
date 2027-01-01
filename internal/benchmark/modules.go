@@ -8,6 +8,7 @@ import (
 	"breachpilot/internal/exploit/modules/cors"
 	"breachpilot/internal/exploit/modules/exposedfiles"
 	"breachpilot/internal/exploit/modules/headers"
+	"breachpilot/internal/exploit/modules/hostheader"
 	"breachpilot/internal/exploit/modules/httpmethods"
 	"breachpilot/internal/exploit/modules/idorsize"
 	"breachpilot/internal/exploit/modules/infodisclosure"
@@ -39,6 +40,7 @@ func DefaultModules() []exploit.Module {
 		ssrfprober.New(),
 		crlfinjection.New(),
 		httpmethods.New(),
+		hostheader.New(),
 		cmdinject.New(),
 		xxeinjection.New(),
 		jwtaccess.New(),
