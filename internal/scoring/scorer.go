@@ -20,6 +20,14 @@ type RiskScore struct {
 	// Base score: CVSS 3.1-derived, range [0.0, 10.0]
 	BaseScore float64 `json:"base_score"`
 
+	// Vector is the canonical CVSS 3.1 base-metric string the BaseScore was
+	// computed from, e.g. "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N".
+	Vector string `json:"cvss_vector,omitempty"`
+
+	// BaseSeverity is the qualitative CVSS rating of BaseScore
+	// (None/Low/Medium/High/Critical).
+	BaseSeverity string `json:"base_severity,omitempty"`
+
 	// Context modifier: additive adjustment from exposure + criticality, range [-2.0, +2.0]
 	ContextDelta float64 `json:"context_delta"`
 
@@ -126,6 +134,8 @@ func Score(input ScoreInput) RiskScore {
 
 	return RiskScore{
 		BaseScore:    base,
+		Vector:       VectorString(vec),
+		BaseSeverity: SeverityRating(base),
 		ContextDelta: delta,
 		ChainBonus:   chain,
 		Final:        final,

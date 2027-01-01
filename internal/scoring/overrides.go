@@ -190,6 +190,19 @@ func applyHTTPResponseOverrides(input ScoreInput, title string) ScoreInput {
 
 func applyInfoDisclosureOverrides(input ScoreInput, title string) ScoreInput {
 	switch {
+	case strings.Contains(title, "environment configuration"),
+		strings.Contains(title, "exposed .env"),
+		strings.Contains(title, "credentials file"),
+		strings.Contains(title, "exposed database"):
+		// Exposed secrets/config files leak high-value confidential data.
+		input.AttackVector = AVNetwork
+		input.AttackComplexity = ACLow
+		input.PrivilegesRequired = PRNone
+		input.UserInteraction = UINone
+		input.Scope = ScopeUnchanged
+		input.ConfidentialityImpact = ImpactHigh
+		input.IntegrityImpact = ImpactNone
+		input.AvailabilityImpact = ImpactNone
 	case strings.Contains(title, "exposed git repository metadata"),
 		strings.Contains(title, "potential information disclosure"):
 		input.AttackVector = AVNetwork

@@ -1,7 +1,11 @@
 // File: internal/scoring/cvss.go
 package riskscoring
 
-import "math"
+import (
+	"fmt"
+	"math"
+	"strings"
+)
 
 // CVSS 3.1 metric enumerations
 
@@ -48,63 +52,102 @@ type CVSSVector struct {
 	AvailabilityImpact    Impact
 }
 
-// moduleDefaultVectors defines the representative CVSS base vector for each
-// BreachPilot module. These are used when a finding doesn't specify its own vector.
-// Tuned to match typical real-world severity of each vulnerability class.
+// moduleDefaultVectors defines the representative CVSS 3.1 base vector for each
+// BreachPilot module, keyed by the module's Name(). Used when a finding does
+// not carry its own explicit vector. Tuned to the typical real-world severity
+// of each vulnerability class so the reported CVSS is defensible on HackerOne
+// and Bugcrowd. A module not listed here falls back to a severity-derived
+// vector (see severityVector), so coverage never silently collapses to one
+// generic score.
+//
+// Field order is positional: AV, AC, PR, UI, Scope, C, I, A.
 var moduleDefaultVectors = map[string]CVSSVector{
-	"ssrf": {
-		AVNetwork, ACLow, PRNone, UINone, ScopeChanged,
-		ImpactHigh, ImpactLow, ImpactNone,
-		// SSRF: network-exploitable, no auth needed, often breaks out of scope
-		// Base: ~8.6 (High)
-	},
-	"open-redirect": {
-		AVNetwork, ACLow, PRNone, UIRequired, ScopeUnchanged,
-		ImpactLow, ImpactNone, ImpactNone,
-		// Open redirect: requires user interaction, low confidentiality impact
-		// Base: ~4.3 (Medium) — bumped by context if used in phishing chains
-	},
-	"idor": {
-		AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged,
-		ImpactHigh, ImpactLow, ImpactNone,
-		// IDOR: low privileges (authenticated user), high data exposure potential
-		// Base: ~6.5 (Medium) — bumped to High by context on internet-facing targets
-	},
-	"subdomain-takeover": {
-		AVNetwork, ACLow, PRNone, UINone, ScopeChanged,
-		ImpactHigh, ImpactHigh, ImpactNone,
-		// Full content control over a subdomain
-		// Base: ~9.1 (Critical)
-	},
-	"cookie-security": {
-		AVNetwork, ACHigh, PRNone, UIRequired, ScopeUnchanged,
-		ImpactLow, ImpactLow, ImpactNone,
-		// Cookie flags missing: requires specific conditions
-		// Base: ~3.7 (Low)
-	},
-	"http-method-tampering": {
-		AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged,
-		ImpactLow, ImpactLow, ImpactNone,
-		// Method override: authenticated, limited direct impact
-		// Base: ~5.4 (Medium)
-	},
-	"js-endpoint-signals": {
-		AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged,
-		ImpactLow, ImpactNone, ImpactNone,
-		// Exposed endpoints in JS: informational/low on its own
-		// Base: ~5.3 (Medium) — context-dependent
-	},
-	"api-surface": {
-		AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged,
-		ImpactLow, ImpactNone, ImpactNone,
-		// API surface discovery: informational
-		// Base: ~5.3 (Medium)
-	},
-	// Fallback for unknown modules
+	// --- injection / RCE (critical-to-high) ---
+	"cmdinject":          {AVNetwork, ACLow, PRNone, UINone, ScopeChanged, ImpactHigh, ImpactHigh, ImpactHigh},   // ~10.0 OS command execution
+	"deserialization":    {AVNetwork, ACHigh, PRNone, UINone, ScopeChanged, ImpactHigh, ImpactHigh, ImpactHigh},  // ~9.0 insecure deserialization -> RCE
+	"upload-abuse":       {AVNetwork, ACLow, PRLow, UINone, ScopeChanged, ImpactHigh, ImpactHigh, ImpactHigh},    // ~9.9 webshell upload
+	"sstiprober":         {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactHigh}, // ~9.8 SSTI -> RCE
+	"sqliprober":         {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone}, // ~9.1 SQLi
+	"rsql-injection":     {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone}, // ~9.1
+	"advanced-injection": {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone}, // ~9.1
+	"ldapinject":         {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone},  // ~8.2
+	"xxeinjection":       {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactLow},   // ~8.6 file read / SSRF
+	"smuggling":          {AVNetwork, ACHigh, PRNone, UINone, ScopeChanged, ImpactHigh, ImpactHigh, ImpactLow},   // ~9.0 request smuggling
+	"lfi":                {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone},  // ~8.2 local file inclusion
+	"graphql-abuse":      {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone},  // ~8.2
+
+	// --- XSS (client-side) ---
+	"rxss":    {AVNetwork, ACLow, PRNone, UIRequired, ScopeChanged, ImpactLow, ImpactLow, ImpactNone}, // ~6.1 reflected XSS
+	"dom-xss": {AVNetwork, ACLow, PRNone, UIRequired, ScopeChanged, ImpactLow, ImpactLow, ImpactNone}, // ~6.1 DOM XSS
+
+	// --- access control / auth ---
+	"auth-bypass":    {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone}, // ~9.1 authn/authz bypass
+	"jwt-access":     {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone}, // ~9.1 JWT forgery
+	"mass-assign":    {AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone},  // ~8.1 mass assignment
+	"privilege-path": {AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone},  // ~8.1 privilege escalation
+	"idor-size":      {AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone},   // ~7.1 IDOR
+	"idor-playbook":  {AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone},   // ~7.1 IDOR
+	"businesslogic":  {AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged, ImpactLow, ImpactHigh, ImpactNone},   // ~6.5 business logic abuse
+	"session-abuse":  {AVNetwork, ACHigh, PRNone, UIRequired, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone}, // ~5.9 session fixation
+	"race-condition": {AVNetwork, ACHigh, PRLow, UINone, ScopeUnchanged, ImpactLow, ImpactHigh, ImpactNone},  // ~5.9 TOCTOU
+	"authpolicy":     {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~5.3 weak policy / user enum
+	"saml-probe":     {AVNetwork, ACHigh, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactLow, ImpactNone}, // ~7.1
+
+	// --- SSRF / redirect / CORS / host / header ---
+	"ssrf-prober":           {AVNetwork, ACLow, PRNone, UINone, ScopeChanged, ImpactHigh, ImpactLow, ImpactNone},   // ~9.3 SSRF
+	"open-redirect":         {AVNetwork, ACLow, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone}, // ~4.3
+	"cors-poc":              {AVNetwork, ACLow, PRNone, UIRequired, ScopeChanged, ImpactHigh, ImpactNone, ImpactNone},  // ~6.8 credentialed cross-origin read
+	"hostheader":            {AVNetwork, ACLow, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactLow, ImpactNone}, // ~6.1 host header / reset poisoning
+	"crlf-injection":        {AVNetwork, ACLow, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactLow, ImpactNone}, // ~6.1
+	"hpp":                   {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},    // ~5.3 param pollution
+	"http-method-tampering": {AVNetwork, ACLow, PRLow, UINone, ScopeUnchanged, ImpactLow, ImpactLow, ImpactNone},     // ~5.4
+	"security-headers":      {AVNetwork, ACHigh, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone}, // ~3.1
+	"csp-audit":             {AVNetwork, ACHigh, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone}, // ~3.1
+	"cookie-security":       {AVNetwork, ACHigh, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactLow, ImpactNone}, // ~3.7
+	"tls-audit":             {AVNetwork, ACHigh, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~3.7
+	"cryptoaudit":           {AVNetwork, ACHigh, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~3.7
+
+	// --- info disclosure / secrets ---
+	"secrets-validator": {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactNone, ImpactNone}, // ~7.5 live secret
+	"exposed-files":     {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactNone, ImpactNone}, // ~7.5 .git/.env exposure
+	"token-leakage":     {AVNetwork, ACLow, PRNone, UIRequired, ScopeUnchanged, ImpactHigh, ImpactNone, ImpactNone}, // ~6.5
+	"info-disclosure":   {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~5.3
+	"js-endpoints":      {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~5.3
+	"api-surface":       {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~5.3
+	"admin-surface":     {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~5.3 (refined by overrides)
+	"http-response":     {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone},  // ~5.3
+
+	// --- takeover / infra ---
+	"subdomain-takeover": {AVNetwork, ACLow, PRNone, UINone, ScopeChanged, ImpactHigh, ImpactHigh, ImpactNone}, // ~9.1
+	"ratelimit":          {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactNone, ImpactNone, ImpactLow}, // ~5.3 missing rate limit
+	"port-service":       {AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone}, // ~5.3
+
+	// Fallback for unknown modules (also see severityVector).
 	"_default": {
 		AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged,
-		ImpactLow, ImpactLow, ImpactNone,
+		ImpactLow, ImpactNone, ImpactNone,
 	},
+}
+
+// severityVector returns a canonical CVSS 3.1 base vector anchored to a
+// module's self-reported severity. It is used for modules without an explicit
+// entry in moduleDefaultVectors (e.g. nuclei-triage, whose severity comes from
+// the matched template), so their CVSS tracks the reported severity instead of
+// collapsing to one generic score.
+func severityVector(rawSeverity string) (CVSSVector, bool) {
+	switch strings.ToUpper(strings.TrimSpace(rawSeverity)) {
+	case "CRITICAL":
+		return CVSSVector{AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactHigh, ImpactNone}, true // ~9.1
+	case "HIGH":
+		return CVSSVector{AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactHigh, ImpactNone, ImpactNone}, true // ~7.5
+	case "MEDIUM":
+		return CVSSVector{AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone}, true // ~5.3
+	case "LOW":
+		return CVSSVector{AVNetwork, ACHigh, PRNone, UIRequired, ScopeUnchanged, ImpactLow, ImpactNone, ImpactNone}, true // ~3.1
+	case "INFO", "INFORMATIONAL", "NONE":
+		return CVSSVector{AVNetwork, ACLow, PRNone, UINone, ScopeUnchanged, ImpactNone, ImpactNone, ImpactNone}, true // 0.0
+	}
+	return CVSSVector{}, false
 }
 
 // resolveVector returns the CVSSVector for a ScoreInput, merging explicit
@@ -113,7 +156,13 @@ var moduleDefaultVectors = map[string]CVSSVector{
 func resolveVector(input ScoreInput) CVSSVector {
 	base, ok := moduleDefaultVectors[input.Module]
 	if !ok {
-		base = moduleDefaultVectors["_default"]
+		// Unknown module: anchor to the self-reported severity when present,
+		// otherwise fall back to the generic default.
+		if sv, sok := severityVector(input.RawSeverity); sok {
+			base = sv
+		} else {
+			base = moduleDefaultVectors["_default"]
+		}
 	}
 
 	// Override with explicit per-finding values when non-zero
@@ -262,4 +311,50 @@ func impactScore(i Impact) float64 {
 	default:
 		return 0.00
 	}
+}
+
+// VectorString renders a CVSSVector as the canonical CVSS 3.1 base-metric
+// string, e.g. "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N".
+func VectorString(v CVSSVector) string {
+	return fmt.Sprintf("CVSS:3.1/AV:%s/AC:%s/PR:%s/UI:%s/S:%s/C:%s/I:%s/A:%s",
+		v.AttackVector, v.AttackComplexity, v.PrivilegesRequired, v.UserInteraction,
+		v.Scope, v.ConfidentialityImpact, v.IntegrityImpact, v.AvailabilityImpact)
+}
+
+// SeverityRating maps a CVSS 3.1 base score to its qualitative rating, per the
+// FIRST specification.
+func SeverityRating(score float64) string {
+	switch {
+	case score <= 0.0:
+		return "None"
+	case score < 4.0:
+		return "Low"
+	case score < 7.0:
+		return "Medium"
+	case score < 9.0:
+		return "High"
+	default:
+		return "Critical"
+	}
+}
+
+// CVSS is a computed CVSS 3.1 base result for a finding.
+type CVSS struct {
+	BaseScore float64 `json:"base_score"`
+	Vector    string  `json:"vector"`
+	Rating    string  `json:"rating"`
+}
+
+// CVSSForFinding computes a representative CVSS 3.1 base score, canonical vector
+// string, and qualitative rating for a finding, resolving the module's default
+// vector (or a severity anchor for unknown modules) and applying the same
+// title/validation overrides the risk scorer uses. It is deterministic and
+// depends only on its inputs, so report renderers can call it regardless of
+// whether the engine already scored the finding.
+func CVSSForFinding(module, rawSeverity, title, validation string) CVSS {
+	in := ScoreInput{Module: module, RawSeverity: rawSeverity}
+	in = ApplyFindingOverrides(in, title, validation)
+	vec := resolveVector(in)
+	score := computeCVSS(vec)
+	return CVSS{BaseScore: score, Vector: VectorString(vec), Rating: SeverityRating(score)}
 }
