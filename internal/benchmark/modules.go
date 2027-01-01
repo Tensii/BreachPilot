@@ -9,6 +9,7 @@ import (
 	"breachpilot/internal/exploit/modules/exposedfiles"
 	"breachpilot/internal/exploit/modules/graphqlabuse"
 	"breachpilot/internal/exploit/modules/headers"
+	"breachpilot/internal/exploit/modules/hpp"
 	"breachpilot/internal/exploit/modules/hostheader"
 	"breachpilot/internal/exploit/modules/httpmethods"
 	"breachpilot/internal/exploit/modules/idorsize"
@@ -43,6 +44,7 @@ func DefaultModules() []exploit.Module {
 		httpmethods.New(),
 		hostheader.New(),
 		graphqlabuse.New(),
+		hpp.New(),
 		cmdinject.New(),
 		xxeinjection.New(),
 		jwtaccess.New(),

@@ -94,6 +94,7 @@ func Catalog() []Case {
 	cases = append(cases, methodsCases()...)
 	cases = append(cases, hostHeaderCases()...)
 	cases = append(cases, graphqlCases()...)
+	cases = append(cases, hppCases()...)
 	return cases
 }
 

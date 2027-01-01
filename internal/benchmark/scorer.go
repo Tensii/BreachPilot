@@ -35,6 +35,7 @@ func ClassModules() map[string][]string {
 		"http-methods":     {"http-method-tampering"},
 		"host-header":      {"hostheader"},
 		"graphql":          {"graphql-abuse"},
+		"hpp":              {"hpp"},
 	}
 }
 
