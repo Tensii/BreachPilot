@@ -27,8 +27,8 @@ import (
 	"breachpilot/internal/exploit/browsercapture"
 	"breachpilot/internal/exploit/chaining"
 	"breachpilot/internal/exploit/discovery"
-	"breachpilot/internal/exploit/fireprox"
 	"breachpilot/internal/exploit/filter"
+	"breachpilot/internal/exploit/fireprox"
 	"breachpilot/internal/exploit/httppolicy"
 	adminsurface "breachpilot/internal/exploit/modules/adminsurface"
 	advancedinjection "breachpilot/internal/exploit/modules/advancedinjection"
@@ -44,6 +44,7 @@ import (
 	crlfinjection "breachpilot/internal/exploit/modules/crlfinjection"
 	cryptoaudit "breachpilot/internal/exploit/modules/cryptoaudit"
 	cspaudit "breachpilot/internal/exploit/modules/cspaudit"
+	dataexposure "breachpilot/internal/exploit/modules/dataexposure"
 	deserialization "breachpilot/internal/exploit/modules/deserialization"
 	dnscheck "breachpilot/internal/exploit/modules/dnscheck"
 	domxss "breachpilot/internal/exploit/modules/domxss"
@@ -671,9 +672,9 @@ func Process(ctx context.Context, job *models.Job, opt Options) error {
 		TargetHost:              targetHost,
 		AdaptiveEvent: func(event httppolicy.AdaptiveEvent) {
 			emit(models.RuntimeEvent{
-				Kind:    "stage",
-				Stage:   "exploit.http",
-				Status:  "throttled",
+				Kind:   "stage",
+				Stage:  "exploit.http",
+				Status: "throttled",
 				Message: func() string {
 					fp := ""
 					if event.FireProxEnabled {
@@ -681,7 +682,7 @@ func Process(ctx context.Context, job *models.Job, opt Options) error {
 					}
 					return fmt.Sprintf("exploit.http adaptive throttle host=%s status=%d delay=%s%s", event.Host, event.StatusCode, event.Delay.Round(time.Millisecond), fp)
 				}(),
-				Target:  job.Target,
+				Target: job.Target,
 				Counts: map[string]int{
 					"status_code":          event.StatusCode,
 					"adaptive_delay_ms":    int(event.Delay / time.Millisecond),
@@ -3319,6 +3320,7 @@ func registeredModuleInfos() []ModuleInfo {
 		{"rsql-injection", "Detects RSQL/FIQL-style injection in parameters", true, "exploit-core"},
 		{"idor-size", "Response size-based IDOR detection", true, "exploit-core"},
 		{"idor_engine", "Dual-user automated IDOR detection engine", true, "exploit-core"},
+		{"data-exposure", "Detects endpoints exposing other users' PII (excessive data exposure)", true, "exploit-core"},
 		{"sstiprober", "Detects Server-Side Template Injection via math expressions", true, "exploit-core"},
 		{"token-leakage", "Detects sensitive token leakage to third-parties (e.g. Bizible) and Host Header Injection on reset paths", true, "exploit-core"},
 		{"sqliprober", "Rigorous baseline, boolean, timing, and OOB SQLi testing with control groups", true, "exploit-core"},
@@ -3372,6 +3374,7 @@ func registeredExploitCoreModuleInstances() []exploit.Module {
 		samlprobe.New(),
 		rsqlinjection.New(),
 		idorsize.New(),
+		dataexposure.New(),
 		massassign.New(),
 		schemaprobe.New(),
 		racecondition.New(),
@@ -3507,6 +3510,8 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 		return hasJS, "JS endpoint intel available"
 	case "session-abuse":
 		return hasURLs || hasRankedEndpoints, "session/auth candidates available"
+	case "data-exposure":
+		return hasURLs || hasRankedEndpoints, "URL or endpoint corpus available"
 	case "privilege-path", "rsql-injection":
 		return hasRankedEndpoints, "ranked endpoint candidates available"
 	case "graphql-abuse":
