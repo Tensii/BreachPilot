@@ -12,6 +12,7 @@ import (
 	"breachpilot/internal/exploit/modules/openredirect"
 	"breachpilot/internal/exploit/modules/rxss"
 	"breachpilot/internal/exploit/modules/sqliprober"
+	"breachpilot/internal/exploit/modules/ssrfprober"
 	"breachpilot/internal/exploit/modules/sstiprober"
 )
 
@@ -30,5 +31,6 @@ func DefaultModules() []exploit.Module {
 		exposedfiles.New(),
 		infodisclosure.New(),
 		idorsize.New(),
+		ssrfprober.New(),
 	}
 }

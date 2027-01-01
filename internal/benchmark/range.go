@@ -87,6 +87,7 @@ func Catalog() []Case {
 	cases = append(cases, sqliCases()...)
 	cases = append(cases, exposureCases()...)
 	cases = append(cases, accessControlCases()...)
+	cases = append(cases, ssrfCases()...)
 	return cases
 }
 

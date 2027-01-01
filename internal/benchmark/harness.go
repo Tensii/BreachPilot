@@ -3,6 +3,7 @@ package benchmark
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,8 +12,26 @@ import (
 	"time"
 
 	"breachpilot/internal/exploit"
+	"breachpilot/internal/exploit/oob"
 	"breachpilot/internal/models"
 )
+
+// newBenchOOBProvider starts a local out-of-band HTTP callback provider on an
+// ephemeral port and wraps it for correlation tracking, so the ssrf-prober
+// module's blind-SSRF callbacks can be confirmed in-process.
+func newBenchOOBProvider() (oob.Provider, func(), error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, nil, err
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	base, err := oob.NewHTTPProvider(addr, "http://"+addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	return oob.NewTrackingProvider(base), func() { _ = base.Close() }, nil
+}
 
 // corsProbeOrigin mirrors ReconHarvest's CORS discovery probe origin.
 const corsProbeOrigin = "https://breachpilot-cors-probe.example"
@@ -198,6 +217,15 @@ func Run(ctx context.Context, serverURL string, cases []Case, mods []exploit.Mod
 		// Dual-user auth contexts for access-control modules (idor-size et al.).
 		AuthUserCookie:  benchUserCookie,
 		AuthAdminCookie: benchAdminCookie,
+	}
+
+	// Out-of-band provider for blind-SSRF confirmation. RunModules runs the OOB
+	// sweep internally, so a callback from the vulnerable endpoint is correlated
+	// into a confirmed finding without any extra plumbing here.
+	if prov, closeProv, err := newBenchOOBProvider(); err == nil && prov != nil {
+		opt.OOBProvider = prov
+		opt.OOBSweepWaitSec = 6
+		defer closeProv()
 	}
 
 	job := &models.Job{ID: "breachbench", Target: host}

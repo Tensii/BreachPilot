@@ -27,6 +27,7 @@ func ClassModules() map[string][]string {
 		"exposed-files":    {"exposed-files"},
 		"info-disclosure":  {"info-disclosure"},
 		"idor":             {"idor-size"},
+		"ssrf":             {"ssrf-prober"},
 	}
 }
 
