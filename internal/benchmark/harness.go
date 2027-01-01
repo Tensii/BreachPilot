@@ -217,6 +217,8 @@ func Run(ctx context.Context, serverURL string, cases []Case, mods []exploit.Mod
 		// Dual-user auth contexts for access-control modules (idor-size et al.).
 		AuthUserCookie:  benchUserCookie,
 		AuthAdminCookie: benchAdminCookie,
+		// User-role JWT for jwt-access (extracted from the Bearer header).
+		AuthUserHeaders: benchUserAuthHeader,
 	}
 
 	// Out-of-band provider for blind-SSRF confirmation. RunModules runs the OOB

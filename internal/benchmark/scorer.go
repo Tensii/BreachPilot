@@ -30,6 +30,7 @@ func ClassModules() map[string][]string {
 		"ssrf":             {"ssrf-prober"},
 		"cmdi":             {"cmdinject"},
 		"xxe":              {"xxeinjection"},
+		"jwt":              {"jwt-access"},
 	}
 }
 

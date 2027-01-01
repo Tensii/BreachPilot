@@ -9,6 +9,7 @@ import (
 	"breachpilot/internal/exploit/modules/headers"
 	"breachpilot/internal/exploit/modules/idorsize"
 	"breachpilot/internal/exploit/modules/infodisclosure"
+	"breachpilot/internal/exploit/modules/jwtaccess"
 	"breachpilot/internal/exploit/modules/lfi"
 	"breachpilot/internal/exploit/modules/openredirect"
 	"breachpilot/internal/exploit/modules/rxss"
@@ -36,5 +37,6 @@ func DefaultModules() []exploit.Module {
 		ssrfprober.New(),
 		cmdinject.New(),
 		xxeinjection.New(),
+		jwtaccess.New(),
 	}
 }
