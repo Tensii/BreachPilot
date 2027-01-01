@@ -2,7 +2,11 @@ package benchmark
 
 import (
 	"breachpilot/internal/exploit"
+	"breachpilot/internal/exploit/modules/cookiesecurity"
 	"breachpilot/internal/exploit/modules/cors"
+	"breachpilot/internal/exploit/modules/exposedfiles"
+	"breachpilot/internal/exploit/modules/headers"
+	"breachpilot/internal/exploit/modules/infodisclosure"
 	"breachpilot/internal/exploit/modules/lfi"
 	"breachpilot/internal/exploit/modules/openredirect"
 	"breachpilot/internal/exploit/modules/rxss"
@@ -20,5 +24,9 @@ func DefaultModules() []exploit.Module {
 		sstiprober.New(),
 		lfi.New(),
 		sqliprober.New(),
+		headers.New(),
+		cookiesecurity.New(),
+		exposedfiles.New(),
+		infodisclosure.New(),
 	}
 }

@@ -111,9 +111,15 @@ func writeInputs(dir, serverURL string, cases []Case, corsRows []map[string]any)
 		if c.Query != "" {
 			full += "?" + c.Query
 		}
-		if c.InLive && !liveSeen[base] {
-			liveSeen[base] = true
-			liveLines = append(liveLines, base)
+		// InLive registers this case as its own virtual host at base+Path, so
+		// host-level modules (security-headers, cookie-security, exposed-files,
+		// info-disclosure) probe each case independently on the shared server.
+		if c.InLive {
+			liveURL := base + c.Path
+			if !liveSeen[liveURL] {
+				liveSeen[liveURL] = true
+				liveLines = append(liveLines, liveURL)
+			}
 		}
 		if c.InURLs {
 			urlLines = append(urlLines, full)

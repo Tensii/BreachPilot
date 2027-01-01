@@ -80,6 +80,7 @@ func Catalog() []Case {
 	cases = append(cases, lfiCases()...)
 	cases = append(cases, corsCases()...)
 	cases = append(cases, sqliCases()...)
+	cases = append(cases, exposureCases()...)
 	return cases
 }
 

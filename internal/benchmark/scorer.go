@@ -21,6 +21,11 @@ func ClassModules() map[string][]string {
 		"lfi":           {"lfi"},
 		"cors":          {"cors-poc"},
 		"sqli":          {"sqliprober"},
+
+		"security-headers": {"security-headers"},
+		"cookie-security":  {"cookie-security"},
+		"exposed-files":    {"exposed-files"},
+		"info-disclosure":  {"info-disclosure"},
 	}
 }
 
