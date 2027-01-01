@@ -41,3 +41,6 @@ Thumbs.db
 # BreachConsole runtime database
 breachconsole/backend/events.db
 breachconsole/backend/*.db
+
+# Local TLS certificates and keys
+/certs/
