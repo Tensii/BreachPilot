@@ -4213,6 +4213,9 @@ func moduleReadyByCorrelation(name string, signals correlationSignals, rs models
 		if signals.hasModuleAtLeast("bypass-poc", 2) || signals.hasModuleAtLeast("nuclei-triage", 1) || signals.hasModuleAtLeast("http-method-tampering", 1) {
 			return true, fmt.Sprintf("mutation/bypass lead available from scouts (strength=%d)", maxCorrelationStrength(signals, "bypass-poc", "nuclei-triage", "http-method-tampering"))
 		}
+		if api := reconCorpusAPISurfaceCount(rs); api >= apiSurfaceLeadThreshold {
+			return true, fmt.Sprintf("REST/JSON API corpus (%d endpoints) — method/mutation tampering probe", api)
+		}
 		return false, "needs bypass or method tampering scout lead"
 	case "jwt-access":
 		if techNode || techLaravel || techSpring {
@@ -4253,6 +4256,9 @@ func moduleReadyByCorrelation(name string, signals correlationSignals, rs models
 		if hasDiscoveredEndpoints {
 			return true, "SharedState: new endpoints discovered — SSRF pivot probe"
 		}
+		if api := reconCorpusAPISurfaceCount(rs); api >= apiSurfaceLeadThreshold {
+			return true, fmt.Sprintf("REST/JSON API corpus (%d endpoints) — direct SSRF body/parameter probe", api)
+		}
 		return false, "needs SSRF-style forwarding lead"
 	case "crlf-injection":
 		if signals.hasModuleAtLeast("open-redirect", 1) || signals.hasModuleAtLeast("http-method-tampering", 1) {
@@ -4289,6 +4295,9 @@ func moduleReadyByCorrelation(name string, signals correlationSignals, rs models
 		}
 		if hasDiscoveredEndpoints {
 			return true, "SharedState: new endpoints discovered at runtime — injection probe"
+		}
+		if api := reconCorpusAPISurfaceCount(rs); api >= apiSurfaceLeadThreshold {
+			return true, fmt.Sprintf("REST/JSON API corpus (%d endpoints) — direct injection probe on path/body", api)
 		}
 		return false, "needs query/injection lead from scouts or ranked params"
 	case "lfi":
@@ -4370,6 +4379,9 @@ func moduleReadyByCorrelation(name string, signals correlationSignals, rs models
 		}
 		if hasObjectID {
 			return true, "SharedState: object ID captured — size-comparison IDOR probe"
+		}
+		if api := reconCorpusAPISurfaceCount(rs); api >= apiSurfaceLeadThreshold {
+			return true, fmt.Sprintf("REST/JSON API corpus (%d endpoints) — object-access probe", api)
 		}
 		return false, "needs object-access lead from scouts"
 	case "saml-probe":
@@ -4565,6 +4577,28 @@ func reconCorpusContainsAny(path string, needles []string) bool {
 // reconCorpusHasMatch is a convenience wrapper over reconCorpusMatchCount.
 func reconCorpusHasMatch(path string, needles []string) bool {
 	return reconCorpusMatchCount(path, needles) > 0
+}
+
+// apiSurfaceLeadThreshold is the number of distinct REST/JSON-API endpoints in
+// the recon corpus that, on their own, justify running the injection,
+// object-access, SSRF and mutation probes directly.
+const apiSurfaceLeadThreshold = 3
+
+// reconCorpusAPISurfaceCount counts REST/JSON-API-style endpoints in the recon
+// corpus. An API's injection, object-access and SSRF surface lives in path
+// segments and JSON request bodies, not query-string parameters, so the
+// parameter-oriented heuristics the correlation planner uses elsewhere never
+// fire for an API target — even when a rich, explicitly supplied endpoint
+// corpus is present (e.g. a proxy capture handed to `file` mode). A corpus
+// carrying several /api, /rest, /graphql or versioned endpoints is itself a
+// direct-probe lead, so these modules no longer silently skip on API targets.
+func reconCorpusAPISurfaceCount(rs models.ReconSummary) int {
+	needles := []string{"/api/", "/rest/", "/graphql", "/v1/", "/v2/", "/v3/", "/v4/"}
+	c := reconCorpusMatchCount(reconURLCorpusPath(rs), needles)
+	if e := reconCorpusMatchCount(rs.Intel.EndpointsRankedJSON, needles); e > c {
+		c = e
+	}
+	return c
 }
 
 func reconCorpusMatchCount(path string, needles []string) int {
