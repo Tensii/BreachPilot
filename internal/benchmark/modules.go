@@ -6,6 +6,7 @@ import (
 	"breachpilot/internal/exploit/modules/cors"
 	"breachpilot/internal/exploit/modules/exposedfiles"
 	"breachpilot/internal/exploit/modules/headers"
+	"breachpilot/internal/exploit/modules/idorsize"
 	"breachpilot/internal/exploit/modules/infodisclosure"
 	"breachpilot/internal/exploit/modules/lfi"
 	"breachpilot/internal/exploit/modules/openredirect"
@@ -28,5 +29,6 @@ func DefaultModules() []exploit.Module {
 		cookiesecurity.New(),
 		exposedfiles.New(),
 		infodisclosure.New(),
+		idorsize.New(),
 	}
 }

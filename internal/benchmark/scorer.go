@@ -26,6 +26,7 @@ func ClassModules() map[string][]string {
 		"cookie-security":  {"cookie-security"},
 		"exposed-files":    {"exposed-files"},
 		"info-disclosure":  {"info-disclosure"},
+		"idor":             {"idor-size"},
 	}
 }
 
@@ -83,6 +84,11 @@ func Score(cases []Case, findings []models.ExploitFinding) Scorecard {
 	for i := range cases {
 		results[i] = &CaseResult{Case: cases[i]}
 		byPath[cases[i].Path] = results[i]
+		if cases[i].Unscored {
+			// Support endpoint: still matchable (so findings are absorbed), but
+			// not part of the scorecard.
+			continue
+		}
 		cls := cases[i].Expect.Class
 		if _, ok := sc.ByClass[cls]; !ok {
 			sc.ByClass[cls] = &ClassScore{Class: cls}
@@ -126,6 +132,9 @@ func Score(cases []Case, findings []models.ExploitFinding) Scorecard {
 
 	// Evaluate each case.
 	for _, cr := range results {
+		if cr.Case.Unscored {
+			continue
+		}
 		cls := cr.Case.Expect.Class
 		modsForClass := classMods[cls]
 		if cr.Case.Expect.Vulnerable {

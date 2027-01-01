@@ -195,6 +195,9 @@ func Run(ctx context.Context, serverURL string, cases []Case, mods []exploit.Mod
 		Aggressive:       true,
 		MaxParallel:      4,
 		ModuleTimeoutSec: 30,
+		// Dual-user auth contexts for access-control modules (idor-size et al.).
+		AuthUserCookie:  benchUserCookie,
+		AuthAdminCookie: benchAdminCookie,
 	}
 
 	job := &models.Job{ID: "breachbench", Target: host}

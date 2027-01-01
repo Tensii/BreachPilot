@@ -62,6 +62,11 @@ type Case struct {
 	InCORS bool
 	// Expect is the ground truth.
 	Expect Expectation
+	// Unscored marks a support endpoint that must be served and may seed the
+	// recon inputs, but is not itself scored (e.g. a sibling object an
+	// access-control probe cross-references). Findings may still map to it so
+	// they are absorbed rather than counted as unmapped.
+	Unscored bool
 	// Handler serves the endpoint.
 	Handler http.HandlerFunc
 }
@@ -81,6 +86,7 @@ func Catalog() []Case {
 	cases = append(cases, corsCases()...)
 	cases = append(cases, sqliCases()...)
 	cases = append(cases, exposureCases()...)
+	cases = append(cases, accessControlCases()...)
 	return cases
 }
 
