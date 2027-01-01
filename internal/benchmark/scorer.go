@@ -31,6 +31,7 @@ func ClassModules() map[string][]string {
 		"cmdi":             {"cmdinject"},
 		"xxe":              {"xxeinjection"},
 		"jwt":              {"jwt-access"},
+		"crlf":             {"crlf-injection"},
 	}
 }
 

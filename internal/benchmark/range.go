@@ -90,6 +90,7 @@ func Catalog() []Case {
 	cases = append(cases, ssrfCases()...)
 	cases = append(cases, injectionCases()...)
 	cases = append(cases, jwtCases()...)
+	cases = append(cases, crlfCases()...)
 	return cases
 }
 
