@@ -88,6 +88,7 @@ func Catalog() []Case {
 	cases = append(cases, exposureCases()...)
 	cases = append(cases, accessControlCases()...)
 	cases = append(cases, ssrfCases()...)
+	cases = append(cases, injectionCases()...)
 	return cases
 }
 

@@ -28,6 +28,8 @@ func ClassModules() map[string][]string {
 		"info-disclosure":  {"info-disclosure"},
 		"idor":             {"idor-size"},
 		"ssrf":             {"ssrf-prober"},
+		"cmdi":             {"cmdinject"},
+		"xxe":              {"xxeinjection"},
 	}
 }
 

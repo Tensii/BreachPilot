@@ -2,6 +2,7 @@ package benchmark
 
 import (
 	"breachpilot/internal/exploit"
+	"breachpilot/internal/exploit/modules/cmdinject"
 	"breachpilot/internal/exploit/modules/cookiesecurity"
 	"breachpilot/internal/exploit/modules/cors"
 	"breachpilot/internal/exploit/modules/exposedfiles"
@@ -14,6 +15,7 @@ import (
 	"breachpilot/internal/exploit/modules/sqliprober"
 	"breachpilot/internal/exploit/modules/ssrfprober"
 	"breachpilot/internal/exploit/modules/sstiprober"
+	"breachpilot/internal/exploit/modules/xxeinjection"
 )
 
 // DefaultModules returns the exploit modules currently covered by the range.
@@ -32,5 +34,7 @@ func DefaultModules() []exploit.Module {
 		infodisclosure.New(),
 		idorsize.New(),
 		ssrfprober.New(),
+		cmdinject.New(),
+		xxeinjection.New(),
 	}
 }
