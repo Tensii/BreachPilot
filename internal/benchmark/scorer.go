@@ -32,6 +32,7 @@ func ClassModules() map[string][]string {
 		"xxe":              {"xxeinjection"},
 		"jwt":              {"jwt-access"},
 		"crlf":             {"crlf-injection"},
+		"http-methods":     {"http-method-tampering"},
 	}
 }
 
