@@ -93,6 +93,7 @@ func Catalog() []Case {
 	cases = append(cases, crlfCases()...)
 	cases = append(cases, methodsCases()...)
 	cases = append(cases, hostHeaderCases()...)
+	cases = append(cases, graphqlCases()...)
 	return cases
 }
 

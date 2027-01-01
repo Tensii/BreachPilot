@@ -7,6 +7,7 @@ import (
 	"breachpilot/internal/exploit/modules/crlfinjection"
 	"breachpilot/internal/exploit/modules/cors"
 	"breachpilot/internal/exploit/modules/exposedfiles"
+	"breachpilot/internal/exploit/modules/graphqlabuse"
 	"breachpilot/internal/exploit/modules/headers"
 	"breachpilot/internal/exploit/modules/hostheader"
 	"breachpilot/internal/exploit/modules/httpmethods"
@@ -41,6 +42,7 @@ func DefaultModules() []exploit.Module {
 		crlfinjection.New(),
 		httpmethods.New(),
 		hostheader.New(),
+		graphqlabuse.New(),
 		cmdinject.New(),
 		xxeinjection.New(),
 		jwtaccess.New(),

@@ -34,6 +34,7 @@ func ClassModules() map[string][]string {
 		"crlf":             {"crlf-injection"},
 		"http-methods":     {"http-method-tampering"},
 		"host-header":      {"hostheader"},
+		"graphql":          {"graphql-abuse"},
 	}
 }
 
