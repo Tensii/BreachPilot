@@ -1,0 +1,24 @@
+package benchmark
+
+import (
+	"breachpilot/internal/exploit"
+	"breachpilot/internal/exploit/modules/cors"
+	"breachpilot/internal/exploit/modules/lfi"
+	"breachpilot/internal/exploit/modules/openredirect"
+	"breachpilot/internal/exploit/modules/rxss"
+	"breachpilot/internal/exploit/modules/sqliprober"
+	"breachpilot/internal/exploit/modules/sstiprober"
+)
+
+// DefaultModules returns the exploit modules currently covered by the range.
+// Keep this in step with Catalog() and ClassModules() as classes are added.
+func DefaultModules() []exploit.Module {
+	return []exploit.Module{
+		openredirect.New(),
+		cors.New(),
+		rxss.New(),
+		sstiprober.New(),
+		lfi.New(),
+		sqliprober.New(),
+	}
+}
