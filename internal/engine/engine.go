@@ -150,6 +150,7 @@ type Options struct {
 	SafeMode                       bool
 	AggressiveMode                 bool
 	BoundlessMode                  bool
+	DeepRecon                      bool
 	ProofMode                      bool
 	ProofTargetAllowlist           string
 	OOBHTTPListenAddr              string
@@ -706,6 +707,11 @@ func Process(ctx context.Context, job *models.Job, opt Options) error {
 		// SharedState satisfies discovery.SchemaStateReader (GetAll method).
 		// This feeds schema.endpoint.* keys into Collect() as high-priority candidates.
 		SharedState: sharedState,
+		// Authenticated user context so form enrichment can reach auth-gated
+		// pages (e.g. a DVWA command-injection form behind a session) and
+		// discover their POST parameters.
+		FormAuthCookie:  opt.AuthUserCookie,
+		FormAuthHeaders: sessionrt.ParseHeaderSpec(opt.AuthUserHeaders),
 	}
 	wafProfile := waf.FromSharedState(sharedState)
 	var wafProfileRef *waf.Profile
@@ -1719,9 +1725,9 @@ func runReconHarvest(ctx context.Context, job *models.Job, opt Options, plan rec
 			// Pass --resume <workdir> so reconHarvest picks up its existing state.
 			// Do NOT pass -o or the target positional arg; reconHarvest derives both
 			// from workspace_meta.json when --resume is used.
-			argv = append(argv, buildReconHarvestExecutionArgs(job.Target, plan.freshOutputName, resumeDir, true, reconCaps)...)
+			argv = append(argv, buildReconHarvestExecutionArgs(job.Target, plan.freshOutputName, resumeDir, true, opt.DeepRecon, reconCaps)...)
 		} else {
-			argv = append(argv, buildReconHarvestExecutionArgs(job.Target, plan.freshOutputName, "", false, reconCaps)...)
+			argv = append(argv, buildReconHarvestExecutionArgs(job.Target, plan.freshOutputName, "", false, opt.DeepRecon, reconCaps)...)
 		}
 		cmd := exec.CommandContext(reconCtx, argv[0], argv[1:]...)
 		cmd.Dir = plan.reconDir
@@ -1851,7 +1857,7 @@ func findSummaryJSON(reconDir string) string {
 	return fallback
 }
 
-func buildReconHarvestExecutionArgs(target, outputName, resumeDir string, partial bool, caps configpkg.ReconHarvestCapabilities) []string {
+func buildReconHarvestExecutionArgs(target, outputName, resumeDir string, partial, deep bool, caps configpkg.ReconHarvestCapabilities) []string {
 	args := []string{}
 	if !partial {
 		args = append(args, target)
@@ -1868,6 +1874,15 @@ func buildReconHarvestExecutionArgs(target, outputName, resumeDir string, partia
 	if caps.Supports("--skip-nuclei") {
 		args = append(args, "--skip-nuclei")
 	}
+	// Discovery-only is the default: recon produces the map (live hosts, URLs,
+	// ranked endpoints, tech), and BreachPilot's own modules own the active
+	// testing. --deep / --deep-recon restores reconHarvest's full pipeline for
+	// users who want recon to run every stage itself. Each skip is gated on the
+	// recon command actually advertising the flag (capability probe), so an older
+	// reconHarvest that lacks a given flag simply runs that stage as before.
+	if !deep {
+		args = append(args, discoveryOnlySkipFlags(caps)...)
+	}
 	if caps.Supports("--arjun-threads") {
 		args = append(args, "--arjun-threads", "20")
 	}
@@ -1875,6 +1890,35 @@ func buildReconHarvestExecutionArgs(target, outputName, resumeDir string, partia
 		args = append(args, "--vhost-threads", "80")
 	}
 	return args
+}
+
+// discoveryOnlySkipFlags returns the reconHarvest --skip-* flags that turn off
+// the active-scan stages BreachPilot's exploit modules now own, keeping only the
+// discovery stages (subdomains, dnsx, httpx, passive/light URL collection, tech,
+// endpoint ranking). Only flags the recon command advertises are returned.
+func discoveryOnlySkipFlags(caps configpkg.ReconHarvestCapabilities) []string {
+	var out []string
+	for _, f := range []string{
+		"--skip-xss",
+		"--skip-bypass-403",
+		"--skip-graphql",
+		"--skip-cors",
+		"--skip-param-discovery",
+		"--skip-content-discovery",
+		"--skip-portscan",
+		"--skip-dns-bruteforce",
+		"--skip-secrets",
+		"--skip-takeover",
+		"--skip-screenshots",
+		"--skip-vhost",
+		"--skip-github-dork",
+		"--skip-osint",
+	} {
+		if caps.Supports(f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func buildNucleiExecutionArgs(job *models.Job, nucleiInput, outJSONL, outErrors, fireProxURL string, opt Options) []string {
@@ -3507,7 +3551,10 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 		// responses are never caught in scans that lack a secrets artifact.
 		return hasSecrets || hasURLs || hasRankedEndpoints, "secret findings or URL/endpoint corpus available"
 	case "bypass-poc":
-		return hasBypass, "bypass intel available"
+		// Run on a precomputed bypass artifact, OR whenever there is a live/URL/
+		// endpoint corpus to probe actively — otherwise 403-bypass is never tested
+		// in discovery-only runs that lack a precomputed bypass artifact.
+		return hasBypass || hasLiveHosts || hasURLs || hasRankedEndpoints, "bypass intel, live hosts, or URL corpus available"
 	case "nuclei-triage":
 		return hasNuclei, "nuclei phase1 results available"
 	case "subdomain-takeover":

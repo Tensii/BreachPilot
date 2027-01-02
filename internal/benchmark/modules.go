@@ -2,15 +2,16 @@ package benchmark
 
 import (
 	"breachpilot/internal/exploit"
+	"breachpilot/internal/exploit/modules/bypasspoc"
 	"breachpilot/internal/exploit/modules/cmdinject"
 	"breachpilot/internal/exploit/modules/cookiesecurity"
-	"breachpilot/internal/exploit/modules/crlfinjection"
 	"breachpilot/internal/exploit/modules/cors"
+	"breachpilot/internal/exploit/modules/crlfinjection"
 	"breachpilot/internal/exploit/modules/exposedfiles"
 	"breachpilot/internal/exploit/modules/graphqlabuse"
 	"breachpilot/internal/exploit/modules/headers"
-	"breachpilot/internal/exploit/modules/hpp"
 	"breachpilot/internal/exploit/modules/hostheader"
+	"breachpilot/internal/exploit/modules/hpp"
 	"breachpilot/internal/exploit/modules/httpmethods"
 	"breachpilot/internal/exploit/modules/idorsize"
 	"breachpilot/internal/exploit/modules/infodisclosure"
@@ -29,6 +30,7 @@ import (
 func DefaultModules() []exploit.Module {
 	return []exploit.Module{
 		openredirect.New(),
+		bypasspoc.New(),
 		cors.New(),
 		rxss.New(),
 		sstiprober.New(),

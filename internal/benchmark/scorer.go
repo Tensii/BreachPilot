@@ -16,6 +16,7 @@ import (
 func ClassModules() map[string][]string {
 	return map[string][]string{
 		"open-redirect": {"open-redirect"},
+		"bypass-403":    {"bypass-poc"},
 		"xss":           {"rxss"},
 		"ssti":          {"sstiprober"},
 		"lfi":           {"lfi"},

@@ -132,6 +132,7 @@ func main() {
 	aggressiveFlag := false
 	boundlessFlag := false
 	skipNucleiFlag := false
+	deepReconFlag := false
 	if cfg.BrowserCaptureEnabled {
 		_ = os.Setenv("BREACHPILOT_BROWSER_CAPTURE", "1")
 		_ = os.Setenv("BREACHPILOT_BROWSER_CAPTURE_MAX_PAGES", fmt.Sprintf("%d", cfg.BrowserCaptureMaxPages))
@@ -165,6 +166,10 @@ func main() {
 		}
 		if n == "--skip-nuclei" {
 			skipNucleiFlag = true
+			continue
+		}
+		if n == "--deep" || n == "--deep-recon" {
+			deepReconFlag = true
 			continue
 		}
 		if n == "--browser-capture" {
@@ -208,6 +213,9 @@ func main() {
 	}
 	if skipNucleiFlag {
 		cfg.SkipNuclei = true
+	}
+	if deepReconFlag {
+		cfg.DeepRecon = true
 	}
 	printStartupBanner(cfg)
 
@@ -296,6 +304,7 @@ func buildEngineOptions(cfg config.Config) engine.Options {
 		SafeMode:                       !cfg.AggressiveMode,
 		AggressiveMode:                 cfg.AggressiveMode,
 		BoundlessMode:                  cfg.BoundlessMode,
+		DeepRecon:                      cfg.DeepRecon,
 		ProofMode:                      cfg.ProofMode,
 		ProofTargetAllowlist:           cfg.ProofTargetAllowlist,
 		OOBHTTPListenAddr:              cfg.OOBHTTPListenAddr,
@@ -1181,6 +1190,7 @@ func printUsage() {
 	entry("boundless", yellow, "Remove per-module time limits for exhaustive scans (slower).")
 	entry("json", yellow, "Emit machine-readable JSON instead of the live terminal UI.")
 	entry("--skip-nuclei", yellow, "Skip the Nuclei template phase; run custom modules only.")
+	entry("--deep", yellow, "Run reconHarvest's full legacy pipeline (all active stages). Default is discovery-only; BreachPilot's modules own active testing.")
 	entry("--browser-capture", yellow, "Capture rendered screenshots and the DOM for pages.")
 	entry("--only-modules", yellow, "<a,b,c>  Run only the named modules (comma-separated).")
 	entry("--skip-modules", yellow, "<a,b,c>  Run everything except the named modules.")
