@@ -707,6 +707,11 @@ func Process(ctx context.Context, job *models.Job, opt Options) error {
 		// SharedState satisfies discovery.SchemaStateReader (GetAll method).
 		// This feeds schema.endpoint.* keys into Collect() as high-priority candidates.
 		SharedState: sharedState,
+		// Authenticated user context so form enrichment can reach auth-gated
+		// pages (e.g. a DVWA command-injection form behind a session) and
+		// discover their POST parameters.
+		FormAuthCookie:  opt.AuthUserCookie,
+		FormAuthHeaders: sessionrt.ParseHeaderSpec(opt.AuthUserHeaders),
 	}
 	wafProfile := waf.FromSharedState(sharedState)
 	var wafProfileRef *waf.Profile
