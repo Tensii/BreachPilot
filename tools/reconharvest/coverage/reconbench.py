@@ -62,12 +62,13 @@ _SCRIPT_SRC_RE = re.compile(r"""<script[^>]+src\s*=\s*["']([^"']+)["']""", re.I)
 
 # Coverage floors gate the DEFAULT (anon) run; the harness exits non-zero below
 # them. Ratcheted as depth tracks land. Reference-lab anon coverage:
-#   pre-tracks:          endpoints 57.1%, body 15.4%, query  0.0%
-#   + OpenAPI ingestion: endpoints 71.4%, body 38.5%, query 33.3%
+#   pre-tracks:          endpoints 57.1%, body 15.4%, query   0.0%
+#   + OpenAPI ingestion: endpoints 71.4%, body 38.5%, query  33.3%
+#   + JS call-site extr: endpoints 76.2%, body 76.9%, query 100.0%
 FLOORS = {
-    "endpoints_discoverable": 70.0,
-    "body_fields": 38.0,
-    "query_params": 33.0,
+    "endpoints_discoverable": 75.0,
+    "body_fields": 76.0,
+    "query_params": 99.0,
 }
 
 

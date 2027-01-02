@@ -583,6 +583,111 @@ def ingest_openapi(spec_text: str, base_url: str = "") -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# JS call-site extraction
+#
+# _RX_JS_PATH only matches /api-prefixed *path strings* — it misses a fetch to an
+# unprefixed path, drops any inline ?query, and never recovers the HTTP method or
+# the request-body object. We parse the call sites (fetch/axios/jQuery/XHR) so the
+# method, query params and body field names survive into discovery.
+# ---------------------------------------------------------------------------
+_JS_BRACE = r"\{(?:[^{}]|\{[^{}]*\})*\}"  # an object literal with one nesting level
+_RX_JS_FETCH = re.compile(
+    r"""\bfetch\(\s*["'`](?P<url>[^"'`]+)["'`]\s*(?:,\s*(?P<opts>""" + _JS_BRACE + r"""))?""",
+    re.I | re.S,
+)
+_RX_JS_AXIOS = re.compile(
+    r"""\baxios\.(?P<verb>get|post|put|patch|delete|head)\(\s*["'`](?P<url>[^"'`]+)["'`]\s*(?:,\s*(?P<data>""" + _JS_BRACE + r"""))?""",
+    re.I | re.S,
+)
+_RX_JS_JQUERY = re.compile(
+    r"""\$\.(?P<verb>get|post|getJSON)\(\s*["'`](?P<url>[^"'`]+)["'`]\s*(?:,\s*(?P<data>""" + _JS_BRACE + r"""))?""",
+    re.I | re.S,
+)
+_RX_JS_XHR_OPEN = re.compile(
+    r"""\.open\(\s*["'](?P<verb>[A-Za-z]+)["']\s*,\s*["'`](?P<url>[^"'`]+)["'`]""",
+    re.I,
+)
+_RX_JS_OPT_METHOD = re.compile(r"""\bmethod\s*:\s*["'`]?(?P<m>[A-Za-z]+)""", re.I)
+_RX_JS_OPT_BODY = re.compile(
+    r"""\b(?:body|data)\s*:\s*(?:JSON\.stringify\(\s*)?(?P<obj>""" + _JS_BRACE + r""")""",
+    re.I | re.S,
+)
+_RX_JS_OBJ_KEY = re.compile(r"""[{,]\s*["']?(?P<k>[A-Za-z_$][\w$]*)["']?\s*:""")
+
+
+def _js_object_keys(obj_text: str) -> list[str]:
+    if not obj_text:
+        return []
+    return [m.group("k") for m in _RX_JS_OBJ_KEY.finditer(obj_text)]
+
+
+def extract_js_endpoints(js_text: str, base_url: str = "") -> list[dict]:
+    """Recover endpoint candidates from JS call sites.
+
+    Returns a list of {url, path, method, query: [names], body_fields: [names]}.
+    Handles fetch(), axios.<verb>(), jQuery $.get/$.post/$.ajax-style helpers and
+    XMLHttpRequest .open(); recovers the method, inline ?query param names, and the
+    request-body object field names (incl. JSON.stringify(...)). Falls back to the
+    prefixed-path scan (_RX_JS_PATH) for endpoints outside a recognised call.
+    """
+    if not js_text:
+        return []
+    base = (base_url or "").rstrip("/")
+    results: dict[tuple, dict] = {}
+
+    def emit(url: str, method: str, body_fields=None):
+        url = (url or "").strip()
+        if not url or url.startswith(("data:", "blob:", "javascript:", "#")):
+            return
+        path_part, _, qs = url.partition("?")
+        if not path_part or ("/" not in path_part and "." not in path_part):
+            return
+        query = [k for k, _ in urllib.parse.parse_qsl(qs)] if qs else []
+        if base and path_part.startswith("/"):
+            full = urllib.parse.urljoin(base + "/", path_part.lstrip("/"))
+        else:
+            full = path_part
+        key = ((method or "GET").upper(), full)
+        row = results.setdefault(key, {
+            "url": full, "path": path_part, "method": (method or "GET").upper(),
+            "query": set(), "body_fields": set(),
+        })
+        row["query"].update(q for q in query if q)
+        row["body_fields"].update(f for f in (body_fields or []) if f)
+
+    for m in _RX_JS_FETCH.finditer(js_text):
+        opts = m.group("opts") or ""
+        method = (_RX_JS_OPT_METHOD.search(opts).group("m") if _RX_JS_OPT_METHOD.search(opts) else "GET")
+        bm = _RX_JS_OPT_BODY.search(opts)
+        emit(m.group("url"), method, _js_object_keys(bm.group("obj")) if bm else [])
+    for m in _RX_JS_AXIOS.finditer(js_text):
+        verb = m.group("verb").upper()
+        data = m.group("data") or ""
+        body = _js_object_keys(data) if verb in ("POST", "PUT", "PATCH") else []
+        emit(m.group("url"), verb, body)
+    for m in _RX_JS_JQUERY.finditer(js_text):
+        verb = m.group("verb").upper()
+        verb = "GET" if verb == "GETJSON" else verb
+        data = m.group("data") or ""
+        body = _js_object_keys(data) if verb == "POST" else []
+        emit(m.group("url"), verb, body)
+    for m in _RX_JS_XHR_OPEN.finditer(js_text):
+        emit(m.group("url"), m.group("verb"), [])
+    # fallback prefixed-path scan, but skip paths already seen at a call site
+    call_paths = {row["path"] for row in results.values()}
+    for m in _RX_JS_PATH.finditer(js_text):
+        if m.group(1).partition("?")[0] not in call_paths:
+            emit(m.group(1), "GET", [])
+
+    out = []
+    for row in results.values():
+        row["query"] = sorted(row["query"])
+        row["body_fields"] = sorted(row["body_fields"])
+        out.append(row)
+    return out
+
+
 def canonicalize_url(url: str, default_scheme: str = "https") -> dict:
     raw_url = (url or "").strip()
     if not raw_url:
@@ -3111,18 +3216,36 @@ class Runner:
         for u in xn_urls:
             add_url(u, "xnlinkfinder", "live", "GET")
 
-        js_paths_file = self.intel / "secrets_js_endpoints.txt"
-        if js_paths_file.exists():
-            host_bases = [x.strip() for x in live_hosts.read_text(encoding="utf-8", errors="ignore").splitlines() if x.strip()] if live_hosts.exists() else []
-            base = host_bases[0] if host_bases else f"https://{self.target}"
-            for line in js_paths_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                path = line.strip()
-                if not path:
+        host_bases = [x.strip() for x in live_hosts.read_text(encoding="utf-8", errors="ignore").splitlines() if x.strip()] if live_hosts.exists() else []
+        js_base = host_bases[0] if host_bases else f"https://{self.target}"
+
+        def _js_abs(path: str) -> str:
+            if path.startswith("http://") or path.startswith("https://"):
+                return path
+            return urllib.parse.urljoin(js_base.rstrip("/") + "/", path.lstrip("/"))
+
+        # Prefer the enriched call-site view (method + query + body); fall back to
+        # the flat path list for older runs.
+        js_request_rows = self._load_json_items(self.intel / "js_requests.json")
+        js_body_endpoints: list[dict] = []
+        if js_request_rows:
+            for row in js_request_rows:
+                if not isinstance(row, dict):
                     continue
-                if path.startswith("http://") or path.startswith("https://"):
-                    add_url(path, "js_extracted", "live", "GET")
-                else:
-                    add_url(urllib.parse.urljoin(base.rstrip("/") + "/", path.lstrip("/")), "js_extracted", "live", "GET")
+                url = _js_abs(str(row.get("url") or ""))
+                if not url:
+                    continue
+                method = str(row.get("method") or "GET").upper()
+                add_url(url, "js_extracted", "live", method, params=row.get("query"))
+                if method in ("POST", "PUT", "PATCH") and row.get("body_fields"):
+                    js_body_endpoints.append({"url": url, "method": method, "body_fields": list(row["body_fields"])})
+        else:
+            js_paths_file = self.intel / "secrets_js_endpoints.txt"
+            if js_paths_file.exists():
+                for line in js_paths_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    path = line.strip()
+                    if path:
+                        add_url(_js_abs(path), "js_extracted", "live", "GET")
 
         live_origins = sorted({
             urllib.parse.urlunsplit((urllib.parse.urlsplit(h).scheme, urllib.parse.urlsplit(h).netloc, "", "", ""))
@@ -3204,6 +3327,18 @@ class Runner:
                     "framework_hints": ["openapi"],
                     "kind": "openapi_request",
                 })
+        # JS call-site request bodies (fetch/axios/... POST/PUT/PATCH) through the
+        # same forms channel, matched to the endpoint by URL.
+        for ep in js_body_endpoints:
+            forms_rows.append({
+                "page_url": ep["url"],
+                "action_guess": ep["url"],
+                "method": ep.get("method", "POST"),
+                "fields": list(ep["body_fields"]),
+                "submit_selector": "",
+                "framework_hints": ["js"],
+                "kind": "js_request",
+            })
 
         revalidated_map: dict[str, dict] = {}
         for row in revalidated_rows:
@@ -4040,36 +4175,45 @@ class Runner:
             seen_values: set[str] = set()
             js_endpoints_data: list[dict] = []
             seen_endpoints: set[str] = set()
+            js_request_rows: list[dict] = []        # enriched: method + query + body
+            seen_requests: set[tuple] = set()
 
             for fp in sorted(tmp_dir.glob("*.js")):
                 try:
-                    with fp.open("r", encoding="utf-8", errors="ignore") as f:
-                        for i, line in enumerate(f, 1):
-                            line_s = line.rstrip("\n")
-                            for rx in (_RX_AWS_KEY, _RX_AWS_SECRET, _RX_API_KEY, _RX_BEARER, _RX_GENERIC_SECRET, _RX_JWT):
-                                for m in rx.finditer(line_s):
-                                    val = m.group(0)[:120]
-                                    if len(val) >= 12 and calculate_entropy(val) > 3.5:
-                                        if val not in seen_values:
-                                            seen_values.add(val)
-                                            display = line_s[:300] + ("…" if len(line_s) > 300 else "")
-                                            findings.append(f"{fp.name}:{i}: {display}")
-                                    break
-                            for m in _RX_JS_PATH.finditer(line_s):
-                                path = m.group(1)
-                                if path not in seen_endpoints:
-                                    seen_endpoints.add(path)
-                                    js_endpoints_data.append({
-                                        "url": path,
-                                        "source": fp.name,
-                                        "params": []
-                                    })
-                            for m in _RX_BUCKET_HOST.finditer(line_s):
-                                buckets.add(m.group(1))
-                            for m in _RX_BUCKET_URI.finditer(line_s):
-                                buckets.add(m.group(1))
+                    text = fp.read_text(encoding="utf-8", errors="ignore")
                 except Exception:
                     continue
+                for i, line in enumerate(text.splitlines(), 1):
+                    line_s = line
+                    for rx in (_RX_AWS_KEY, _RX_AWS_SECRET, _RX_API_KEY, _RX_BEARER, _RX_GENERIC_SECRET, _RX_JWT):
+                        for m in rx.finditer(line_s):
+                            val = m.group(0)[:120]
+                            if len(val) >= 12 and calculate_entropy(val) > 3.5:
+                                if val not in seen_values:
+                                    seen_values.add(val)
+                                    display = line_s[:300] + ("…" if len(line_s) > 300 else "")
+                                    findings.append(f"{fp.name}:{i}: {display}")
+                            break
+                    for m in _RX_BUCKET_HOST.finditer(line_s):
+                        buckets.add(m.group(1))
+                    for m in _RX_BUCKET_URI.finditer(line_s):
+                        buckets.add(m.group(1))
+                # call-site extraction runs over the whole file (calls span lines)
+                for ep in extract_js_endpoints(text):
+                    path = ep["url"]
+                    if path not in seen_endpoints:
+                        seen_endpoints.add(path)
+                        js_endpoints_data.append({"url": path, "source": fp.name, "params": ep.get("query") or []})
+                    rkey = (ep.get("method", "GET"), path)
+                    if rkey not in seen_requests:
+                        seen_requests.add(rkey)
+                        js_request_rows.append({
+                            "url": path,
+                            "method": ep.get("method", "GET"),
+                            "query": ep.get("query") or [],
+                            "body_fields": ep.get("body_fields") or [],
+                            "source": fp.name,
+                        })
 
             quick_hits_file.write_text("\n".join(findings) + ("\n" if findings else ""), encoding="utf-8")
             buckets_file.write_text("\n".join(sorted(buckets)) + ("\n" if buckets else ""), encoding="utf-8")
@@ -4078,6 +4222,8 @@ class Runner:
                 self.write_json(ep_json, js_endpoints_data)
                 ep_txt = intel / "secrets_js_endpoints.txt"
                 ep_txt.write_text("\n".join(sorted([it["url"] for it in js_endpoints_data])) + "\n", encoding="utf-8")
+                # enriched call-site view (method + query + body) for stage_urls
+                self.write_json(intel / "js_requests.json", js_request_rows)
                 log(f"[*] secrets: extracted {len(js_endpoints_data)} JS endpoint paths → {ep_json}")
 
             if not js_urls:

@@ -46,16 +46,19 @@ delta is the measurement of each improvement**.
 |-------|---------------|-----------|------------|-------------------|--------------|
 | pre-tracks | 57.1% | 15.4% | 0% | 81.0% | 38.5% |
 | + OpenAPI ingestion (Track 1) | 71.4% | 38.5% | 33.3% | 95.2% | 61.5% |
+| + JS call-site extraction (Track 3) | 76.2% | 76.9% | 100% | **100%** | **100%** |
 
-The residual gaps map onto the remaining depth tracks:
+With both depth tracks, the authenticated pass reaches **100%** of the discoverable
+surface (endpoints, body fields, query params). The depth tracks:
 
 - **OpenAPI ingestion** (done) → recovered `/api/users`, `/api/users/{id}`,
   `/api/invoices/{id}` with the `name/email/role` request body and the `role` query.
-- **JS body/query extraction** (next) → `/api/search` (its `q`,`sort`), and the
-  `/api/orders` & `/api/cart/add` POST bodies. reconHarvest's `_RX_JS_PATH` can't match
-  a path that carries an inline `?query`, and captures no method or body.
+- **JS call-site extraction** (done) → `/api/search` (its `q`,`sort`) and the
+  `/api/orders` & `/api/cart/add` POST bodies. The old `_RX_JS_PATH` couldn't match a
+  path with an inline `?query` and captured no method or body; `extract_js_endpoints`
+  parses fetch/axios/jQuery/XHR call sites for method + query + body fields.
 - **Authenticated crawl** → the whole `/dashboard` → `/account` / `/billing` panel,
-  reached only with the authenticated pass (`--authed`).
+  reached only with the authenticated pass (`--authed`); the remaining anon-only gap.
 
 `/api/metrics-internal` and `/api/account` are **brute-only controls** — not in the
 spec, not linked, not in JS — so they are excluded from the "discoverable" figure.
