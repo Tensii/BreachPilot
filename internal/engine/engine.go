@@ -3507,7 +3507,10 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 		// responses are never caught in scans that lack a secrets artifact.
 		return hasSecrets || hasURLs || hasRankedEndpoints, "secret findings or URL/endpoint corpus available"
 	case "bypass-poc":
-		return hasBypass, "bypass intel available"
+		// Run on a precomputed bypass artifact, OR whenever there is a live/URL/
+		// endpoint corpus to probe actively — otherwise 403-bypass is never tested
+		// in discovery-only runs that lack a precomputed bypass artifact.
+		return hasBypass || hasLiveHosts || hasURLs || hasRankedEndpoints, "bypass intel, live hosts, or URL corpus available"
 	case "nuclei-triage":
 		return hasNuclei, "nuclei phase1 results available"
 	case "subdomain-takeover":
