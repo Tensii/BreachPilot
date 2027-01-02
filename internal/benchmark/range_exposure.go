@@ -111,7 +111,47 @@ func exposureCases() []Case {
 			// a correct one requires real git/DS_Store signatures.
 			Handler: spaCatchAllHandler,
 		},
+
+		// ---- Prometheus /metrics exposure -------------------------------
+		{
+			ID: "metrics-vuln", Path: "/vh-metrics-vuln", InLive: true,
+			Expect: Expectation{Vulnerable: true, Class: "info-disclosure", Modules: []string{"info-disclosure"}},
+			// Vulnerable: an openly reachable /metrics in Prometheus exposition
+			// format. Only the /metrics signature can detect this (nothing else
+			// is served), so it isolates the detector.
+			Handler: metricsVulnHandler,
+		},
+		{
+			ID: "metrics-safe", Path: "/vh-metrics-safe", InLive: true,
+			Expect: Expectation{Vulnerable: false, Class: "info-disclosure"},
+			// Safe (hard negative): an HTML page served at /metrics whose <title>
+			// even contains "# HELP"/"# TYPE". A body-substring matcher would fire;
+			// requiring a non-HTML body keeps it clean.
+			Handler: metricsSafeHandler,
+		},
 	}
+}
+
+// metricsVulnHandler serves a Prometheus exposition body only at the /metrics
+// suffix and 404s elsewhere, so detection can come only from the metrics
+// signature.
+func metricsVulnHandler(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/metrics") {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		w.WriteHeader(200)
+		fmt.Fprint(w, "# HELP http_requests_total Total HTTP requests.\n# TYPE http_requests_total counter\nhttp_requests_total{method=\"get\",code=\"200\"} 1027\n# HELP process_resident_memory_bytes Resident memory.\n# TYPE process_resident_memory_bytes gauge\nprocess_resident_memory_bytes 5.38e+07\n")
+		return
+	}
+	w.WriteHeader(404)
+	fmt.Fprint(w, "not found")
+}
+
+// metricsSafeHandler serves an HTML catch-all at /metrics with the Prometheus
+// directive markers embedded in the title, to catch a naive substring matcher.
+func metricsSafeHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(200)
+	fmt.Fprint(w, "<!DOCTYPE html><html><head><title># HELP # TYPE dashboard</title></head><body>Metrics dashboard UI</body></html>")
 }
 
 // exposureVulnHandler serves genuinely leaked artifacts on traversal/probe
