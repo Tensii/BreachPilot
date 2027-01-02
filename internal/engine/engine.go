@@ -3560,7 +3560,10 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 	case "subdomain-takeover":
 		return hasSubT, "subdomain takeover intel available"
 	case "js-endpoints":
-		return hasJS, "JS endpoint intel available"
+		// Run on precomputed recon JS intel, OR whenever there is a live host /
+		// URL corpus: the module fetches the referenced JavaScript and extracts
+		// endpoints itself, so discovery-only runs still get JS analysis.
+		return hasJS || hasLiveHosts || hasURLs, "JS intel, live hosts, or URL corpus available"
 	case "session-abuse":
 		return hasURLs || hasRankedEndpoints, "session/auth candidates available"
 	case "data-exposure":
