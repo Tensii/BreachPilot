@@ -464,6 +464,125 @@ def _extract_form_artifacts(page_url: str, body_text: str, framework_hints: list
     return forms, action_rows
 
 
+# ---------------------------------------------------------------------------
+# OpenAPI / Swagger ingestion
+#
+# An API's own spec is the richest possible surface source: it enumerates paths,
+# methods, query params AND request-body shapes. Crawlers never see it as a spec;
+# we parse it into endpoint candidates so mass-assign / BOLA / injection get the
+# method + body fields they need to fire.
+# ---------------------------------------------------------------------------
+_OPENAPI_SPEC_PATHS = (
+    "/openapi.json", "/openapi.yaml", "/swagger.json", "/swagger.yaml",
+    "/v2/api-docs", "/v3/api-docs", "/api-docs", "/api-docs.json",
+    "/swagger/v1/swagger.json", "/.well-known/openapi.json",
+    "/api/openapi.json", "/api/swagger.json",
+)
+_OPENAPI_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
+
+def _parse_spec_text(text: str):
+    """Parse a spec body as JSON, falling back to YAML when pyyaml is available."""
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except Exception:
+        pass
+    try:
+        import yaml  # optional; swagger specs are often YAML
+        return yaml.safe_load(text)
+    except Exception:
+        return None
+
+
+def _openapi_resolve_ref(ref, spec: dict):
+    if not isinstance(ref, str) or not ref.startswith("#/"):
+        return None
+    node = spec
+    for part in ref[2:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict) and part in node:
+            node = node[part]
+        else:
+            return None
+    return node
+
+
+def _openapi_schema_fields(schema, spec: dict, depth: int = 0) -> list[str]:
+    """Top-level property names of a (possibly $ref'd / composed) request schema."""
+    if not isinstance(schema, dict) or depth > 8:
+        return []
+    if "$ref" in schema:
+        return _openapi_schema_fields(_openapi_resolve_ref(schema["$ref"], spec), spec, depth + 1)
+    fields: list[str] = []
+    props = schema.get("properties")
+    if isinstance(props, dict):
+        fields.extend(str(k) for k in props.keys())
+    for comb in ("allOf", "oneOf", "anyOf"):
+        for sub in (schema.get(comb) or []):
+            fields.extend(_openapi_schema_fields(sub, spec, depth + 1))
+    if schema.get("type") == "array" or "items" in schema:
+        fields.extend(_openapi_schema_fields(schema.get("items"), spec, depth + 1))
+    return fields
+
+
+def ingest_openapi(spec_text: str, base_url: str = "") -> list[dict]:
+    """Parse an OpenAPI 3 / Swagger 2 spec into endpoint candidates.
+
+    Returns a list of {url, path, method, query: [names], body_fields: [names]}.
+    Resolves local $ref (#/components/schemas/.. and #/definitions/..) and merges
+    allOf/oneOf/anyOf and array item schemas. Accepts JSON always, YAML if pyyaml
+    is installed.
+    """
+    spec = _parse_spec_text(spec_text)
+    if not isinstance(spec, dict):
+        return []
+    paths = spec.get("paths")
+    if not isinstance(paths, dict):
+        return []
+    base = (base_url or "").rstrip("/")
+    out: list[dict] = []
+    for raw_path, item in paths.items():
+        if not isinstance(raw_path, str) or not isinstance(item, dict):
+            continue
+        shared = item.get("parameters") if isinstance(item.get("parameters"), list) else []
+        for method, op in item.items():
+            m = str(method).upper()
+            if m not in _OPENAPI_METHODS or not isinstance(op, dict):
+                continue
+            op_params = op.get("parameters") if isinstance(op.get("parameters"), list) else []
+            query: list[str] = []
+            body: list[str] = []
+            for p in list(shared) + list(op_params):
+                if not isinstance(p, dict):
+                    continue
+                name = p.get("name")
+                loc = p.get("in")
+                if not name:
+                    continue
+                if loc == "query":
+                    query.append(str(name))
+                elif loc == "body":  # Swagger 2 body parameter
+                    body.extend(_openapi_schema_fields(p.get("schema"), spec))
+            rb = op.get("requestBody")
+            if isinstance(rb, dict):
+                content = rb.get("content")
+                if isinstance(content, dict):
+                    for media in content.values():
+                        if isinstance(media, dict):
+                            body.extend(_openapi_schema_fields(media.get("schema"), spec))
+            url = urllib.parse.urljoin(base + "/", raw_path.lstrip("/")) if base else raw_path
+            out.append({
+                "url": url,
+                "path": raw_path,
+                "method": m,
+                "query": sorted(set(query)),
+                "body_fields": sorted(set(body)),
+            })
+    return out
+
+
 def canonicalize_url(url: str, default_scheme: str = "https") -> dict:
     raw_url = (url or "").strip()
     if not raw_url:
@@ -2574,6 +2693,42 @@ class Runner:
         out["sitemap"] = sorted(set(out["sitemap"]))
         return out
 
+    def _discover_openapi_specs(self, origins: list[str]) -> list[dict]:
+        """Fetch common OpenAPI/Swagger spec paths per origin and parse them into
+        endpoint candidates (method + query + body fields). Deduplicated by
+        (method, url)."""
+        timeout = max(4, min(12, int(self.config.url_revalidate_timeout)))
+        headers = {"User-Agent": random.choice(_JS_USER_AGENTS), "Accept": "application/json, */*"}
+        seen: set[tuple] = set()
+        endpoints: list[dict] = []
+        for origin in origins:
+            if SHUTTING_DOWN:
+                break
+            base = origin.rstrip("/")
+            for spec_path in _OPENAPI_SPEC_PATHS:
+                spec_url = f"{base}{spec_path}"
+                try:
+                    req = urllib.request.Request(spec_url, headers=headers)
+                    with ghost_request(req, timeout=timeout) as r:
+                        ctype = (r.headers.get("Content-Type") or "").lower()
+                        body = r.read(2048000).decode("utf-8", errors="ignore")
+                except Exception:
+                    continue
+                # cheap sniff before a full parse
+                if "json" not in ctype and "yaml" not in ctype and "yml" not in ctype:
+                    if not re.search(r'"(?:openapi|swagger)"\s*:', body) and "paths:" not in body:
+                        continue
+                for ep in ingest_openapi(body, base):
+                    key = (ep.get("method"), ep.get("url"))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    ep["spec_url"] = spec_url
+                    endpoints.append(ep)
+            if len(endpoints) >= 6000:
+                break
+        return endpoints
+
     def _extract_urls_from_blob(self, text: str) -> list[str]:
         urls: set[str] = set()
         for m in _RX_HTTP_URL.findall(text or ""):
@@ -2910,7 +3065,8 @@ class Runner:
 
         discovered: dict[str, dict] = {}
 
-        def add_url(raw_url: str, source: str, source_class: str, method: str = "GET") -> None:
+        def add_url(raw_url: str, source: str, source_class: str, method: str = "GET",
+                    params: list | None = None) -> None:
             canon = canonicalize_url(raw_url)
             normalized = str(canon.get("normalized_url") or "").strip()
             if not normalized or any(p.search(normalized) for p in _FP_PATTERNS):
@@ -2932,6 +3088,9 @@ class Runner:
             entry["source_classes"].add(source_class)
             entry["methods"].add((method or "GET").upper())
             for k, _ in (canon.get("query_pairs") or []):
+                if k:
+                    entry["param_names"].add(str(k).strip())
+            for k in (params or []):
                 if k:
                     entry["param_names"].add(str(k).strip())
 
@@ -2975,6 +3134,13 @@ class Runner:
             add_url(u, "robots", "live", "GET")
         for u in aux.get("sitemap") or []:
             add_url(u, "sitemap", "live", "GET")
+
+        # OpenAPI/Swagger specs: the richest surface source (paths + methods +
+        # query + request-body shapes). Register each endpoint; body shapes are
+        # emitted through the forms channel below so mass-assign/BOLA see them.
+        openapi_endpoints = self._discover_openapi_specs(live_origins[:250])
+        for ep in openapi_endpoints:
+            add_url(ep["url"], "openapi", "spec", ep.get("method", "GET"), params=ep.get("query"))
 
         # Vulnerability-focused buckets (reconftw-style gf/qsreplace technique).
         current_urls = sorted(discovered.keys())
@@ -3023,6 +3189,21 @@ class Runner:
             forms_rows.extend(more_forms)
             for row in more_actions:
                 add_url(str(row.get("url") or ""), "form_action", "workflow", str(row.get("method") or "POST"))
+
+        # Emit OpenAPI request bodies through the forms channel (same row shape as
+        # _extract_form_artifacts) so the downstream body-shape consumers pick up
+        # the request fields for mass-assign / injection.
+        for ep in openapi_endpoints:
+            if ep.get("body_fields"):
+                forms_rows.append({
+                    "page_url": ep.get("spec_url") or ep["url"],
+                    "action_guess": ep["url"],
+                    "method": ep.get("method", "POST"),
+                    "fields": list(ep["body_fields"]),
+                    "submit_selector": "",
+                    "framework_hints": ["openapi"],
+                    "kind": "openapi_request",
+                })
 
         revalidated_map: dict[str, dict] = {}
         for row in revalidated_rows:

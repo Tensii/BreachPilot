@@ -61,12 +61,13 @@ _HREF_RE = re.compile(r"""(?:href|src|action)\s*=\s*["']([^"'#>]+)["']""", re.I)
 _SCRIPT_SRC_RE = re.compile(r"""<script[^>]+src\s*=\s*["']([^"']+)["']""", re.I)
 
 # Coverage floors gate the DEFAULT (anon) run; the harness exits non-zero below
-# them. Baseline on the reference lab (2027-01): anon endpoints 57.1%, body
-# fields 15.4%, query params 0%. Ratchet these up as Tracks 1-3 land.
+# them. Ratcheted as depth tracks land. Reference-lab anon coverage:
+#   pre-tracks:          endpoints 57.1%, body 15.4%, query  0.0%
+#   + OpenAPI ingestion: endpoints 71.4%, body 38.5%, query 33.3%
 FLOORS = {
-    "endpoints_discoverable": 55.0,
-    "body_fields": 15.0,
-    "query_params": 0.0,
+    "endpoints_discoverable": 70.0,
+    "body_fields": 38.0,
+    "query_params": 33.0,
 }
 
 
