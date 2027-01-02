@@ -3558,7 +3558,10 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 	case "nuclei-triage":
 		return hasNuclei, "nuclei phase1 results available"
 	case "subdomain-takeover":
-		return hasSubT, "subdomain takeover intel available"
+		// Run on precomputed recon takeover intel, OR whenever there is a live
+		// host inventory: the module resolves CNAMEs itself and fingerprints
+		// dangling services, so discovery-only runs still get takeover checks.
+		return hasSubT || hasLiveHosts, "takeover intel or live host inventory available"
 	case "js-endpoints":
 		// Run on precomputed recon JS intel, OR whenever there is a live host /
 		// URL corpus: the module fetches the referenced JavaScript and extracts
