@@ -1893,9 +1893,26 @@ func buildReconHarvestExecutionArgs(target, outputName, resumeDir string, partia
 }
 
 // discoveryOnlySkipFlags returns the reconHarvest --skip-* flags that turn off
-// the active-scan stages BreachPilot's exploit modules now own, keeping only the
+// the active-scan stages BreachPilot's own modules now own, keeping only the
 // discovery stages (subdomains, dnsx, httpx, passive/light URL collection, tech,
-// endpoint ranking). Only flags the recon command advertises are returned.
+// endpoint ranking). Only flags the recon command advertises are returned. Each
+// skipped stage is covered by a module with a self-sufficient active path (runs
+// from the live-host / URL corpus, no recon artifact required):
+//
+//	--skip-xss             -> rxss / dom-xss
+//	--skip-bypass-403      -> bypass-poc
+//	--skip-graphql         -> graphql-abuse
+//	--skip-cors            -> cors-poc
+//	--skip-param-discovery -> in-engine param harvest (corpus + forms + ranking)
+//	--skip-secrets         -> secrets-validator
+//	--skip-portscan        -> port-service   (active connect-scan of risky ports)
+//	--skip-takeover        -> subdomain-takeover (active CNAME resolution)
+//	(recon JS stage)       -> js-endpoints   (active JS fetch + extraction)
+//
+// The one stage with no self-sufficient module is nuclei: nuclei-triage triages
+// nuclei's output, so with nuclei skipped there is nothing to triage. It remains
+// gated on --deep by design (reimplementing nuclei's template engine is out of
+// scope and contrary to the goal of moving scanning out of recon).
 func discoveryOnlySkipFlags(caps configpkg.ReconHarvestCapabilities) []string {
 	var out []string
 	for _, f := range []string{
