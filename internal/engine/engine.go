@@ -3502,7 +3502,10 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 		// that lack a precomputed CORS findings artifact (e.g. file mode).
 		return hasCORS || hasLiveHosts || hasURLs || hasRankedEndpoints, "CORS intel, live hosts, or URL corpus available"
 	case "secrets-validator":
-		return hasSecrets, "secret findings available"
+		// Run on a precomputed secrets artifact, OR whenever there is a URL/
+		// endpoint corpus to scan actively — otherwise secrets leaked in live
+		// responses are never caught in scans that lack a secrets artifact.
+		return hasSecrets || hasURLs || hasRankedEndpoints, "secret findings or URL/endpoint corpus available"
 	case "bypass-poc":
 		return hasBypass, "bypass intel available"
 	case "nuclei-triage":
