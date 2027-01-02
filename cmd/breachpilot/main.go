@@ -132,6 +132,7 @@ func main() {
 	aggressiveFlag := false
 	boundlessFlag := false
 	skipNucleiFlag := false
+	deepReconFlag := false
 	if cfg.BrowserCaptureEnabled {
 		_ = os.Setenv("BREACHPILOT_BROWSER_CAPTURE", "1")
 		_ = os.Setenv("BREACHPILOT_BROWSER_CAPTURE_MAX_PAGES", fmt.Sprintf("%d", cfg.BrowserCaptureMaxPages))
@@ -165,6 +166,10 @@ func main() {
 		}
 		if n == "--skip-nuclei" {
 			skipNucleiFlag = true
+			continue
+		}
+		if n == "--deep" || n == "--deep-recon" {
+			deepReconFlag = true
 			continue
 		}
 		if n == "--browser-capture" {
@@ -208,6 +213,9 @@ func main() {
 	}
 	if skipNucleiFlag {
 		cfg.SkipNuclei = true
+	}
+	if deepReconFlag {
+		cfg.DeepRecon = true
 	}
 	printStartupBanner(cfg)
 
@@ -296,6 +304,7 @@ func buildEngineOptions(cfg config.Config) engine.Options {
 		SafeMode:                       !cfg.AggressiveMode,
 		AggressiveMode:                 cfg.AggressiveMode,
 		BoundlessMode:                  cfg.BoundlessMode,
+		DeepRecon:                      cfg.DeepRecon,
 		ProofMode:                      cfg.ProofMode,
 		ProofTargetAllowlist:           cfg.ProofTargetAllowlist,
 		OOBHTTPListenAddr:              cfg.OOBHTTPListenAddr,

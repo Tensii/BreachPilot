@@ -406,7 +406,7 @@ func TestResolvedOOBProviderLabel(t *testing.T) {
 
 func TestBuildReconHarvestExecutionArgsOmitsUnsupportedOptionalFlags(t *testing.T) {
 	caps := configpkg.ReconHarvestCapabilities{}
-	args := buildReconHarvestExecutionArgs("example.com", "run", "", false, caps)
+	args := buildReconHarvestExecutionArgs("example.com", "run", "", false, false, caps)
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "example.com --run -o run") {
 		t.Fatalf("unexpected base recon args: %v", args)

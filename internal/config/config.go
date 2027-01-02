@@ -62,6 +62,7 @@ type Config struct {
 	SSRFCanarySupportsRedirect     bool
 	OpenRedirectCanaryHost         string
 	SkipNuclei                     bool
+	DeepRecon                      bool
 	ScoringEnabled                 bool
 	ChainAnalysisEnabled           bool
 	ExposureOverride               string
@@ -149,6 +150,7 @@ func Load() Config {
 		SSRFCanarySupportsRedirect:     getEnvBool("BREACHPILOT_SSRF_CANARY_REDIRECT", false),
 		OpenRedirectCanaryHost:         getEnv("BREACHPILOT_REDIRECT_CANARY_HOST", "evil.breachpilot.internal"),
 		SkipNuclei:                     getEnvBool("BREACHPILOT_SKIP_NUCLEI", false),
+		DeepRecon:                      getEnvBool("BREACHPILOT_DEEP_RECON", false),
 		ScoringEnabled:                 getEnvBool("BREACHPILOT_SCORING_ENABLED", true),
 		ChainAnalysisEnabled:           getEnvBool("BREACHPILOT_CHAIN_ANALYSIS_ENABLED", true),
 		ExposureOverride:               getEnv("BREACHPILOT_EXPOSURE_OVERRIDE", ""),

@@ -1329,6 +1329,8 @@ class ReconConfig:
     skip_bypass_403: bool = False
     graphql_timeout: int = 8
     skip_graphql: bool = False
+    skip_cors: bool = False
+    skip_content_discovery: bool = False
     vhost_timeout: int = 300
     vhost_threads: int = 40
     vhost_rate: int = 50
@@ -2613,6 +2615,11 @@ class Runner:
 
     def stage_discovery(self):
         global SHUTTING_DOWN
+        if self.config.skip_content_discovery:
+            self.normalize_dirsearch_reports()
+            self.record_stage_status("discovery", "skipped", "skip-content-discovery enabled (BreachPilot owns content/endpoint discovery)")
+            self.mark_done("discovery")
+            return
         if self.is_done("discovery"):
             return
         live_hosts = [x.strip() for x in (self.workdir / "live_hosts.txt").read_text(encoding="utf-8", errors="ignore").splitlines() if x.strip()]
@@ -5440,6 +5447,10 @@ class Runner:
         this stage only needs to surface the passive signal. The output file is
         always written (possibly empty) so downstream ingestion is stable.
         """
+        if self.config.skip_cors:
+            self.record_stage_status("cors", "skipped", "skip-cors enabled (cors-poc module owns active verification)")
+            self.mark_done("cors")
+            return
         if self.is_done("cors"):
             return
         out_json = self.intel / "cors_findings.json"
@@ -6464,6 +6475,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bypass-403-timeout", type=int)
     p.add_argument("--skip-graphql", action="store_true")
     p.add_argument("--graphql-timeout", type=int)
+    # Discovery-only profile skips: BreachPilot's cors-poc module actively
+    # verifies CORS, and its own content/endpoint discovery covers directory
+    # brute-forcing, so the default (non --deep) run turns these heavy stages off.
+    p.add_argument("--skip-cors", action="store_true")
+    p.add_argument("--skip-content-discovery", action="store_true")
     p.add_argument("--skip-vhost", action="store_true")
     p.add_argument("--vhost-rate", type=int)
     p.add_argument("--vhost-threads", type=int)
@@ -6689,6 +6705,8 @@ def build_recon_config(args: argparse.Namespace, cfg: dict) -> ReconConfig:
         "bypass_403_timeout": args.bypass_403_timeout,
         "skip_graphql": args.skip_graphql,
         "graphql_timeout": args.graphql_timeout,
+        "skip_cors": args.skip_cors,
+        "skip_content_discovery": args.skip_content_discovery,
         "skip_vhost": args.skip_vhost,
         "vhost_rate": args.vhost_rate,
         "vhost_threads": args.vhost_threads,

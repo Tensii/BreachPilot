@@ -74,6 +74,13 @@ func (c ReconHarvestCapabilities) SupportsCoreExecution() bool {
 		(c.Supports("--resume") || c.Supports("--resume-from-stage"))
 }
 
+// CapabilitiesFromHelp builds a ReconHarvestCapabilities from already-captured
+// --help output, without re-invoking the recon command. Useful for callers that
+// cache the probe result and for tests.
+func CapabilitiesFromHelp(help string) ReconHarvestCapabilities {
+	return parseReconHarvestHelp(help)
+}
+
 func parseReconHarvestHelp(help string) ReconHarvestCapabilities {
 	flags := map[string]bool{}
 	for _, flag := range []string{
@@ -88,6 +95,22 @@ func parseReconHarvestHelp(help string) ReconHarvestCapabilities {
 		"--vhost-threads",
 		"--arjun-host-cap",
 		"--vhost-rate",
+		// Discovery-only profile stage skips (default mode turns these off; the
+		// equivalent coverage is owned by BreachPilot's exploit modules).
+		"--skip-xss",
+		"--skip-bypass-403",
+		"--skip-graphql",
+		"--skip-cors",
+		"--skip-param-discovery",
+		"--skip-content-discovery",
+		"--skip-portscan",
+		"--skip-dns-bruteforce",
+		"--skip-secrets",
+		"--skip-takeover",
+		"--skip-screenshots",
+		"--skip-vhost",
+		"--skip-github-dork",
+		"--skip-osint",
 	} {
 		if strings.Contains(help, flag) {
 			flags[flag] = true
