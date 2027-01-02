@@ -214,3 +214,28 @@ func TestLoadReportFormatsAutoEnforcesPDF(t *testing.T) {
 		t.Fatalf("expected report formats to include bbmd/bbpdf, got %q", cfg.ReportFormats)
 	}
 }
+
+// --skip-nuclei must let a run start even when no nuclei binary is installed;
+// the startup validation should not require a binary the run will not use.
+func TestValidateSkipNucleiBypassesBinaryCheck(t *testing.T) {
+	base := func() Config {
+		return Config{
+			NucleiBin:        "definitely-not-a-real-binary-xyz",
+			WebhookRetries:   1,
+			ReconTimeoutSec:  1,
+			ReconRetries:     0,
+			NucleiTimeoutSec: 1,
+			ModuleTimeoutSec: 1,
+		}
+	}
+	cfg := base()
+	cfg.SkipNuclei = true
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("with SkipNuclei the missing nuclei binary must not fail validation, got: %v", err)
+	}
+	cfg = base()
+	cfg.SkipNuclei = false
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("without SkipNuclei a missing nuclei binary should fail validation")
+	}
+}

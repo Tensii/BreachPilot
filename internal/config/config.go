@@ -264,7 +264,7 @@ func (c Config) Validate() error {
 		}
 	}
 
-	if strings.TrimSpace(c.NucleiBin) != "" {
+	if !c.SkipNuclei && strings.TrimSpace(c.NucleiBin) != "" {
 		if _, err := exec.LookPath(c.NucleiBin); err != nil {
 			return fmt.Errorf("invalid BREACHPILOT_NUCLEI_BIN: %w", err)
 		}
