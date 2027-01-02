@@ -4,7 +4,9 @@ CRITICAL_PKGS=./internal/engine ./internal/exploit ./internal/exploit/httppolicy
 FLAKE_PKGS=./cmd/breachpilot ./internal/config ./internal/notify ./internal/exploit/httppolicy
 COVERAGE_THRESHOLD=50
 
-.PHONY: build test test-race test-race-critical test-flake coverage-critical vet ci run setup sync-reconharvest sync-reconharvest-latest sync-reconharvest-commit dashboard
+.PHONY: build test test-race test-race-critical test-flake coverage-critical vet ci run recon-bench setup sync-reconharvest sync-reconharvest-latest sync-reconharvest-commit dashboard
+
+PYTHON ?= $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
 
 build:
 	go build -o $(BINARY) ./cmd/breachpilot
@@ -48,6 +50,11 @@ ci: vet test build
 
 run:
 	go run ./cmd/breachpilot
+
+# recon coverage benchmark (discovery analogue of breachbench). Needs requests+rich
+# (in requirements.txt). Pass ARGS='--authed' / ARGS='--json' as needed.
+recon-bench:
+	$(PYTHON) tools/reconharvest/coverage/reconbench.py $(ARGS)
 
 setup:
 	@printf "\033[36m[*] Setting up Python virtual environment...\033[0m\n"

@@ -1,0 +1,32 @@
+{
+  "base": "http://127.0.0.1:8096",
+  "session_cookie": {"name": "recon_sess", "value": "s3ssion-abc"},
+  "note": "Hand-verified surface of labs/app.py. 'sources' = how a recon tool could discover each endpoint. brute_only endpoints are undiscoverable by crawl/extraction (control cases). Paths are pre-templated ({id} for numeric segments), matching reconHarvest.template_url_path output.",
+  "discovery_sources": ["/", "/robots.txt", "/sitemap.xml", "/static/app.js", "/openapi.json"],
+  "endpoints": [
+    {"method": "GET",  "path": "/",                        "auth": false, "query": [],                 "body": [],                              "sources": ["seed"]},
+    {"method": "GET",  "path": "/about",                   "auth": false, "query": [],                 "body": [],                              "sources": ["crawl"]},
+    {"method": "GET",  "path": "/pricing",                 "auth": false, "query": [],                 "body": [],                              "sources": ["crawl"]},
+    {"method": "GET",  "path": "/api/status",              "auth": false, "query": [],                 "body": [],                              "sources": ["crawl"]},
+    {"method": "POST", "path": "/login",                   "auth": false, "query": [],                 "body": ["username", "password"],        "sources": ["form"]},
+    {"method": "GET",  "path": "/features",                "auth": false, "query": [],                 "body": [],                              "sources": ["sitemap"]},
+    {"method": "GET",  "path": "/api/plans",               "auth": false, "query": [],                 "body": [],                              "sources": ["sitemap"]},
+    {"method": "GET",  "path": "/admin",                   "auth": true,  "query": [],                 "body": [],                              "sources": ["robots"]},
+    {"method": "GET",  "path": "/api/internal",            "auth": true,  "query": [],                 "body": [],                              "sources": ["robots"]},
+    {"method": "POST", "path": "/api/orders",              "auth": false, "query": [],                 "body": ["item_id", "quantity", "coupon"], "sources": ["js"]},
+    {"method": "GET",  "path": "/api/search",              "auth": false, "query": ["q", "sort"],      "body": [],                              "sources": ["js"]},
+    {"method": "GET",  "path": "/api/profile",             "auth": true,  "query": [],                 "body": [],                              "sources": ["js"]},
+    {"method": "POST", "path": "/api/cart/add",            "auth": false, "query": [],                 "body": ["sku", "qty"],                  "sources": ["js"]},
+    {"method": "GET",  "path": "/api/users",               "auth": false, "query": ["role"],           "body": [],                              "sources": ["openapi"]},
+    {"method": "POST", "path": "/api/users",               "auth": false, "query": [],                 "body": ["name", "email", "role"],       "sources": ["openapi"]},
+    {"method": "GET",  "path": "/api/users/{id}",          "auth": false, "query": [],                 "body": [],                              "sources": ["openapi"]},
+    {"method": "GET",  "path": "/api/invoices/{id}",       "auth": true,  "query": [],                 "body": [],                              "sources": ["openapi"]},
+    {"method": "GET",  "path": "/api/metrics-internal",    "auth": false, "query": [],                 "body": [],                              "sources": [], "brute_only": true},
+    {"method": "GET",  "path": "/dashboard",               "auth": true,  "query": [],                 "body": [],                              "sources": ["crawl-authed"]},
+    {"method": "GET",  "path": "/account",                 "auth": true,  "query": [],                 "body": [],                              "sources": ["crawl-authed"]},
+    {"method": "POST", "path": "/account/update",          "auth": true,  "query": [],                 "body": ["display_name", "email", "role"], "sources": ["form-authed"]},
+    {"method": "GET",  "path": "/billing",                 "auth": true,  "query": [],                 "body": [],                              "sources": ["crawl-authed"]},
+    {"method": "GET",  "path": "/billing/invoices/{id}",   "auth": true,  "query": [],                 "body": [],                              "sources": ["crawl-authed"]},
+    {"method": "GET",  "path": "/api/account",             "auth": true,  "query": [],                 "body": [],                              "sources": [], "brute_only": true}
+  ]
+}
