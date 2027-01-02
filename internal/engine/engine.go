@@ -3497,7 +3497,10 @@ func moduleReadyForExecution(name string, rs models.ReconSummary, opt Options) (
 	case "info-disclosure", "exposed-files", "http-method-tampering":
 		return hasLiveHosts, "live host inventory available"
 	case "cors-poc":
-		return hasCORS, "CORS intel available"
+		// Run when recon produced CORS intel, OR whenever there is a live/URL
+		// surface to probe actively — otherwise CORS is never tested in scans
+		// that lack a precomputed CORS findings artifact (e.g. file mode).
+		return hasCORS || hasLiveHosts || hasURLs || hasRankedEndpoints, "CORS intel, live hosts, or URL corpus available"
 	case "secrets-validator":
 		return hasSecrets, "secret findings available"
 	case "bypass-poc":
