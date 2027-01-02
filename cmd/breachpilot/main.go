@@ -1190,6 +1190,7 @@ func printUsage() {
 	entry("boundless", yellow, "Remove per-module time limits for exhaustive scans (slower).")
 	entry("json", yellow, "Emit machine-readable JSON instead of the live terminal UI.")
 	entry("--skip-nuclei", yellow, "Skip the Nuclei template phase; run custom modules only.")
+	entry("--deep", yellow, "Run reconHarvest's full legacy pipeline (all active stages). Default is discovery-only; BreachPilot's modules own active testing.")
 	entry("--browser-capture", yellow, "Capture rendered screenshots and the DOM for pages.")
 	entry("--only-modules", yellow, "<a,b,c>  Run only the named modules (comma-separated).")
 	entry("--skip-modules", yellow, "<a,b,c>  Run everything except the named modules.")
